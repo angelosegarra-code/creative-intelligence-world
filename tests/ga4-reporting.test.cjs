@@ -19,7 +19,7 @@ function sheet(name) {
     getRange(...args){return {getValues:()=>cells[name]||[],
       clearContent(){cells[name]=[];return this;},
       setValues(rows){if(typeof args[0]==='number'&&args[0]>=6)cells[name]=rows;return this;},
-      setFontFamily(){return this;},setFontSize(){return this;},setNumberFormat(){return this;}};}};
+      setFontFamily(){return this;},setFontSize(){return this;},setNumberFormat(){return this;},setWrap(){return this;}};}};
 }
 const book = {getSheetByName:sheet,setSpreadsheetTimeZone(){},getUrl:()=> 'https://example.test/report'};
 const ctx={Date,console,LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
@@ -81,5 +81,6 @@ const lastGood=cells.Briefing;
 failApi=true;
 assert.throws(()=>ctx.refreshAnalyticsReport(),/Synthetic API failure/);
 assert.equal(cells.Briefing,lastGood,'API failures must retain the last good briefing');
+assert.equal(cells['Run log'][0][1],'Failed','Newest run status must appear first');
 assert.ok(apiCalls>0);
 console.log('Passed GA4 date windows, period requests, missing tracking, source aliases, history retention, idempotent scheduling and failure-preservation tests.');
