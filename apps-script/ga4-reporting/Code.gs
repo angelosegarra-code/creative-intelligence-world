@@ -245,7 +245,10 @@ function ciWrite_(book,name,rows,start,preserve) {
 }
 function ciLog_(book,time,status,end,detail) {
   const sheet=book.getSheetByName('Run log');
-  const row=Math.max(6,sheet.getLastRow()+1);
-  if(row>sheet.getMaxRows())sheet.insertRowAfter(sheet.getMaxRows());
-  sheet.getRange(row,2,1,4).setValues([[time,status,end,detail]]);
+  const previous=sheet.getLastRow()>=6?sheet.getRange(6,2,sheet.getLastRow()-5,4).getValues():[];
+  const rows=[[time,status,end,detail],...previous];
+  if(rows.length+5>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),rows.length+5-sheet.getMaxRows());
+  // Newest first keeps a small, fixed briefing read useful as the log grows.
+  sheet.getRange(6,2,rows.length,4).setValues(rows).setFontFamily('Helvetica Neue').setFontSize(10);
+  sheet.getRange(6,5,rows.length,1).setWrap(true);
 }
