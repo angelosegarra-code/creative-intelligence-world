@@ -59,6 +59,7 @@ function refreshAnalyticsReport() {
       ['totalUsers','sessions','screenPageViews'], range, null, warnings));
     const events = ciRows_(ciReport_(['date','eventName','pagePath'], ['eventCount','totalUsers'], range, null, warnings));
     const quizFilter = ciExact_('pagePath', '/self-coaching-quiz.html');
+    const quizViewsObserved = pages.some(r => r[1] === '/self-coaching-quiz.html');
     const galleryFilter = ciExact_('pagePath', '/art-of-seeing.html');
     const observedCompletions = events.filter(r => r[2] === '/self-coaching-quiz.html' &&
       CI_REPORT.completionEvents.includes(r[1])).map(r => r[1]);
@@ -80,7 +81,7 @@ function refreshAnalyticsReport() {
     addComparison(['Visitors','Sessions','Page views'], ['totalUsers','sessions','screenPageViews'], null);
     addComparison(['Gallery visitors','Gallery sessions','Gallery page views'],
       ['totalUsers','sessions','screenPageViews'],galleryFilter);
-    addComparison(['Quiz visitors','Quiz sessions','Quiz page views'],
+    if (quizViewsObserved) addComparison(['Quiz visitors','Quiz sessions','Quiz page views'],
       ['totalUsers','sessions','screenPageViews'],quizFilter);
     addComparison(['Stripe purchase-link clicks'],['eventCount'],ciExact_('eventName',CI_REPORT.stripeEvent));
     addComparison(['Fine Art America purchase-link clicks'],['eventCount'],ciExact_('eventName',CI_REPORT.faaEvent));
@@ -98,6 +99,7 @@ function refreshAnalyticsReport() {
       paintingRows = ciRows_(ciReport_(['date','eventName',paintingDimension.apiName],['eventCount'],range,
         {filter:{fieldName:'eventName',inListFilter:{values:[CI_REPORT.stripeEvent,CI_REPORT.faaEvent]}}},warnings));
     } else warnings.push('Painting breakdown unavailable: painting_name is not registered as an event-scoped GA4 custom dimension. Existing historical parameters cannot be recovered through this API.');
+    if (!quizViewsObserved) warnings.push('Quiz visits unavailable: no quiz page views observed. The website audit found no GA4 tag on self-coaching-quiz.html. This is not evidence of zero visits.');
     if (!completionNames.length) warnings.push('Quiz completions unavailable: no recognized completion event observed on the quiz page. Visits and email requests are not completions.');
     const pageByDay = {};
     pages.forEach(r => { pageByDay[r[0] + '|' + r[1]] = r.slice(2).map(Number); });
@@ -112,7 +114,7 @@ function refreshAnalyticsReport() {
         completionNames.includes(r[1])).reduce((s,r) => s+Number(r[3]),0) : 'Not tracked';
       daily.push([ciDate_(day), ...(baseByDay[day] || [0,0,0]),
         ...(pageByDay[key+'|/art-of-seeing.html'] || [0,0,0]),
-        ...(pageByDay[key+'|/self-coaching-quiz.html'] || [0,0,0]), complete,
+        ...(quizViewsObserved ? (pageByDay[key+'|/self-coaching-quiz.html'] || [0,0,0]) : ['Not tracked','Not tracked','Not tracked']), complete,
         count([CI_REPORT.stripeEvent]),count([CI_REPORT.faaEvent])]);
     }
     // All API requests above must succeed before replacing the report data.
@@ -136,8 +138,8 @@ function refreshAnalyticsReport() {
         return item ? '=Comparisons!F'+(comparisonRows.indexOf(item)+6) : 'Not tracked';
       };
       return [label,reference(0),reference(1),reference(2),
-        label==='Quiz completions'&&!completionNames.length?'n.a.':`=IFERROR((D${sheetRow}-E${sheetRow})/E${sheetRow},"n.a.")`,
-        reference(3),reference(4),label==='Quiz completions'&&!completionNames.length?'n.a.':
+        !c(1)?'n.a.':`=IFERROR((D${sheetRow}-E${sheetRow})/E${sheetRow},"n.a.")`,
+        reference(3),reference(4),!c(3)?'n.a.':
         `=IFERROR((G${sheetRow}-H${sheetRow})/H${sheetRow},"n.a.")`];
     }),null,false);
     briefing.getRange(6,6,labels.length,1).setNumberFormat('0.0%');
@@ -156,7 +158,7 @@ function refreshAnalyticsReport() {
       ['Sessions','GA4 sessions. Source/medium is session attribution, not first-user attribution.'],
       ['Page views','GA4 screenPageViews, filtered to creativeintelligence.world and www.creativeintelligence.world.'],
       ['Gallery visits','Exact page path /art-of-seeing.html; visitors, sessions and views are separate.'],
-      ['Quiz visits','Exact page path /self-coaching-quiz.html; visits do not prove completion.'],
+      ['Quiz visits',quizViewsObserved ? 'Exact page path /self-coaching-quiz.html; visits do not prove completion.' : 'Not tracked: no page views observed, and the website audit found no GA4 tag on this quiz page.'],
       ['Quiz completion events',completionNames.join(', ') || 'Not tracked / not observed. Existing quiz code has no completion event.'],
       ['Stripe event',CI_REPORT.stripeEvent],['Fine Art America event',CI_REPORT.faaEvent],
       ['Painting breakdown',paintingDimension ? paintingDimension.apiName : 'Unavailable: painting_name custom dimension not registered.'],
@@ -188,6 +190,7 @@ function ciReport_(dimensions,metrics,dateRanges,filter,warnings) {
   const request={dimensions:dimensions.map(name=>({name})),metrics:metrics.map(name=>({name})),
     dateRanges:dateRanges,dimensionFilter:filter?ciAnd_(host,filter):host,
     keepEmptyRows:false,limit:10000,offset:0,returnPropertyQuota:true};
+  if(dimensions.length)request.orderBys=dimensions.map(name=>({dimension:{dimensionName:name}}));
   let first;
   const rows=[];
   do {
@@ -236,7 +239,7 @@ function ciWrite_(book,name,rows,start,preserve) {
   if(sheet.getLastRow()>5)sheet.getRange(6,2,sheet.getLastRow()-5,width).clearContent();
   if(all.length) {
     const safe=all.map(r=>r.map(v=>typeof v==='string'&&/^[=+@-]/.test(v)&&name!=='Briefing'?"'"+v:v));
-    sheet.getRange(6,2,safe.length,width).setValues(safe).setFontFamily('Arial').setFontSize(10);
+    sheet.getRange(6,2,safe.length,width).setValues(safe).setFontFamily('Helvetica Neue').setFontSize(10);
     if(preserve)sheet.getRange(6,2,safe.length,1).setNumberFormat('yyyy-mm-dd');
   }
 }
