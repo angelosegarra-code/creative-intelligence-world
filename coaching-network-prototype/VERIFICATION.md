@@ -9,7 +9,7 @@
 - No production application, client record or database mutation was made. No subscriptions, upgrades or payments were enabled.
 
 ## Deployment verification
-Recorded after the isolated demonstration deployment below. Public URL availability and live rendered checks are required before claiming it is working.
+Recorded after the isolated demonstration deployment below. Public URL availability and live rendered checks were completed and recorded in the hosted release section below.
 
 ## Outstanding gates
 - Durable hosted profile/photo/account storage is not configured. Hosted demo is ephemeral and accepts fictional data only.
@@ -21,4 +21,13 @@ Recorded after the isolated demonstration deployment below. Public URL availabil
 - Public directory approval is moderation, not credential accreditation. The founder’s profile uses information already approved on his Art Life Coaching page.
 
 ## Deployment issue corrected during release
-The first free Render deployment built successfully but failed at runtime because embedded PostgreSQL's default WebAssembly compilation exceeded 512 MiB. No paid upgrade was made. Runtime now re-executes with lazy baseline WebAssembly compilation, no tier-up and a 128 MB JS heap cap on Render. A local seeded startup with these flags used approximately 356 MB RSS. The flags are also used for the release regression/browser checks. The initial dependency audit found one high-severity sharp/libvips advisory; sharp was updated to 0.35.6 and the production dependency audit then reported zero vulnerabilities. Live memory/availability still require verification after deployment.
+The first free Render deployment built successfully but failed at runtime because embedded PostgreSQL's default WebAssembly compilation exceeded 512 MiB. No paid upgrade was made. Runtime now re-executes with lazy baseline WebAssembly compilation, no tier-up and a 128 MB JS heap cap on Render. A local seeded startup with these flags used approximately 356 MB RSS. The flags are also used for the release regression/browser checks. The initial dependency audit found one high-severity sharp/libvips advisory; sharp was updated to 0.35.6 and the production dependency audit then reported zero vulnerabilities. The corrected deployment reached live and passed the hosted checks below; sustained-load testing is not claimed.
+
+## Hosted release verified
+- Working service https://ci-world-coaching-network-dev.onrender.com/ deployed from baaf54200eda9a800c287576416b176346bc9d2b; Render deployment dep-dcejvfnf3r2c73cvrc8g reached `live`.
+- HTTPS 200 confirmed for homepage, account, dashboard, administration shell, onboarding, privacy, founder webpage, config and directory. Config confirms fictional mode, no subscriptions, no shared Studio login and no configured recovery mail.
+- The SAME browser walkthrough passed against the ACTUAL hosted service on desktop and Android Pixel 7 emulation: live directory filter, rendered founder photo, coach login/edit/preview/save/submit, admin denial for the coach, reviewer approval, logout and responsive checks on five pages. No browser JavaScript errors were observed. The browser harness uses the workspace HTTPS proxy for external access; an independent HTTPS client verified page responses.
+- Existing visual preview https://ci-world-coaching-network-preview.onrender.com/index.html redeployed successfully (dep-dcejvv6k1f9s73aj2i2g) and its link to the functional demo returns the intended URL.
+- Main remains 5a5a1397776deced24928f1cedd26567774fa78b. Only feature/coaching-network-prototype was advanced. Production Art Life Coaching page still returns HTTPS 200.
+- Final release regression with low-memory runtime flags: 7/7 network tests pass, 0 failures; both local browser layouts pass again. Production dependency audit: 0 known vulnerabilities at the time checked. An audit is not a guarantee of absence of vulnerabilities.
+- Additional hosted HTTPS/API walkthrough PASSED: new fictional registration; Secure/HttpOnly session cookie; private image upload; anonymous image denied before approval; coach denied admin access; exact saved revision submitted and approved by reviewer; public webpage/image available after approval; owner unpublishes; both page/image return 404; logout invalidates the session. The temporary public fixture was unpublished at the end. No genuine personal data was used.

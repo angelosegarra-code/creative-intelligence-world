@@ -6,11 +6,11 @@ import {createApp} from './server.mjs';
 let local,db;
 if(!process.env.NETWORK_TEST_URL){db=await openDatabase();await db.migrate();local=await createApp({db});await new Promise(r=>local.listen(0,'127.0.0.1',r))}
 const origin=process.env.NETWORK_TEST_URL||'http://127.0.0.1:'+local.address().port;
-const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
+const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox'],...(process.env.NETWORK_TEST_URL&&process.env.HTTPS_PROXY?{proxy:{server:process.env.HTTPS_PROXY}}:{})});
 await mkdir('test-results',{recursive:true});
 try{
  for(const [name,options] of [['desktop',{viewport:{width:1440,height:1000}}],['android',devices['Pixel 7']]]){
-  const ctx=await browser.newContext(options),page=await ctx.newPage(),errors=[];
+  const ctx=await browser.newContext({...options,ignoreHTTPSErrors:!!process.env.NETWORK_TEST_URL}),page=await ctx.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(origin,{waitUntil:'networkidle',timeout:120000});await page.locator('#results article').first().waitFor();
   assert.ok(await page.locator('#results article').count()>=4);
