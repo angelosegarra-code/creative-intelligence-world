@@ -66,6 +66,11 @@ export async function createApp({db,demo=true,mail=null,origin,secure=false,seed
  return server;
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
+ // Lazy baseline Wasm compilation keeps this fictional preview within the Free plan.
+ if(process.env.RENDER&&!process.execArgv.includes('--liftoff-only')){
+  process.execve(process.execPath,[process.execPath,'--max-old-space-size=128','--wasm-lazy-compilation','--liftoff-only','--no-wasm-tier-up',fileURLToPath(import.meta.url)],process.env);
+ }
+
  if(process.env.RENDER&&process.env.NETWORK_MODE!=='demo')throw Error('Hosted service is fictional demonstration only until durable storage and identity rollout approved');
  const db=await openDatabase({directory:process.env.NETWORK_DATA_DIR,connectionString:process.env.CI_NETWORK_DATABASE_URL});await db.migrate();
  const demo=process.env.NETWORK_MODE!=='pilot';const server=await createApp({db,demo,origin:process.env.NETWORK_ORIGIN,secure:!!process.env.RENDER});

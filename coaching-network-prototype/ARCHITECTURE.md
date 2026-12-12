@@ -30,3 +30,6 @@ Directory/Professional/Practice Partner architecture is server-side, with propos
 
 ## Preview limits
 Render service uses NETWORK_MODE=demo and only `.example` addresses. Fictional seeded accounts and a shared fictional reviewer are explicitly disclosed. These are NOT safe for real personal data. Production mode is blocked on Render until a reviewed code/configuration release. Embedded data resets on Render restart/spindown/redeploy. File-backed local durability is tested; it is not evidence of durable free Render storage. The existing free database slot is occupied, so no extra Render database was created. `postgres-profiles.mjs` and `schema-review.sql` are historical review artifacts, superseded by the implemented repository/schema for this isolated test app.
+
+## Free preview memory
+The initial hosted attempt exceeded the 512 MiB free limit while compiling embedded PostgreSQL. `server.mjs` now re-executes Node on Render with lazy baseline WebAssembly compilation, tier-up disabled and a 128 MB JS heap cap; no business state or password changes occur during re-exec. The database and all tests retain the same SQL backend. This avoids a paid upgrade but is a demo optimization, not a recommendation for a genuine persistent hosting architecture.

@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 // The production database is NEVER a fallback. PostgreSQL must be explicitly isolated.
 export async function openDatabase({directory,connectionString}={}){
  let raw,embedded=!connectionString;
- if(embedded)raw=new PGlite(directory);
+ if(embedded)raw=new PGlite({dataDir:directory,initialMemory:16*1024*1024});
  else {
   const u=new URL(connectionString);
   if(!/^ci_network_(test|pilot)[a-z0-9_]*$/.test(u.pathname.slice(1)))throw Error('Use an explicitly isolated ci_network_test or ci_network_pilot database');
