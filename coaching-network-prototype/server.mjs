@@ -1,0 +1,74 @@
+import http from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import sharp from 'sharp';
+import {openDatabase} from './db.mjs';
+import {identity,Failure,fail,sha} from './identity.mjs';
+import {profiles} from './profiles.mjs';
+import {seed,demoAccounts} from './seed.mjs';
+import {profilePage} from './views.mjs';
+const root=new URL('./',import.meta.url);
+export async function createApp({db,demo=true,mail=null,origin,secure=false,seedData=true}={}){
+ if(seedData&&demo)await seed(db);
+ const auth=identity(db,{demo,mail}),repo=profiles(db);
+ const send=(res,status,data,type='application/json; charset=utf-8',extra={})=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",...(secure?{'Strict-Transport-Security':'max-age=31536000'}:{}),...extra});res.end(type.startsWith('application/json')?JSON.stringify(data):data)};
+ async function input(req,max=1500000){if(Number(req.headers['content-length'])>max)fail(413,'Upload is too large');let size=0,buf=[];for await(const chunk of req){size+=chunk.length;if(size>max)fail(413,'Upload is too large');buf.push(chunk)}try{return JSON.parse(Buffer.concat(buf).toString()||'{}')}catch{fail(400,'Invalid JSON')}}
+ const server=http.createServer(async(req,res)=>{try{
+ const u=new URL(req.url,'http://network.invalid'),p=u.pathname,m=req.method;
+ if(!['GET','POST','PUT'].includes(m))return send(res,405,{error:'Method not allowed'});
+ if(m==='GET'&&p==='/health'){await db.query('SELECT 1');return send(res,200,{ok:true,mode:demo?'fictional-preview':'isolated-pilot',storage:db.embedded?'embedded-development':'isolated-postgres'})}
+ const actor=await auth.actor(req);
+ if(m!=='GET'){
+  const expected=origin||'http://'+req.headers.host;
+  if(req.headers.origin!==expected)fail(403,'Open this page directly to submit changes');
+  if(req.headers['content-type']?.split(';')[0]!=='application/json')fail(415,'JSON required');
+  if(!p.startsWith('/api/auth/')&&actor&&req.headers['x-csrf-token']!==auth.csrf(auth.sid(req)))fail(403,'Security token expired. Sign in again.');
+ }
+ if(m==='GET'&&p==='/api/config')return send(res,200,{demo,storage:db.embedded?'development-only':'isolated-postgres',recoveryAvailable:!!mail,subscriptionsActive:false,sharedStudioLoginActive:false,demoAccounts:demo?demoAccounts.map(a=>({email:a.email,name:a.name})):[]});
+ if(p.startsWith('/api/auth/')&&m==='POST'){
+  const b=await input(req,20000),peer=secure?(req.headers['x-forwarded-for']||req.socket.remoteAddress).split(',').at(-1).trim():req.socket.remoteAddress;
+  if(p==='/api/auth/logout'){if(!actor||req.headers['x-csrf-token']!==auth.csrf(auth.sid(req)))fail(403,'Security token required');await auth.logout(req);return send(res,200,{ok:true},undefined,{'Set-Cookie':auth.cookie('',secure)})}
+  await auth.limit(peer+':'+p,p.endsWith('recover')?5:20);
+  if(p==='/api/auth/register'){const a=await auth.register(b);return send(res,201,{ok:true,id:a.id})}
+  if(p==='/api/auth/login'){await auth.limit('account:'+String(b.email).toLowerCase(),12);const s=await auth.login(b);return send(res,200,{ok:true},undefined,{'Set-Cookie':auth.cookie(s.token,secure)})}
+  if(p==='/api/auth/recover'){if(b.email)await auth.limit('recover:'+String(b.email).toLowerCase(),3);return send(res,200,await auth.recover(b))}
+  if(p==='/api/auth/reset')return send(res,200,await auth.reset(b));
+  fail(404,'Not found');
+ }
+ if(m==='GET'&&p==='/api/directory')return send(res,200,{profiles:await repo.directory(Object.fromEntries(u.searchParams))});
+ if(m==='GET'&&/^\/coaches\/[a-z0-9-]+$/.test(p)){const f=await repo.publicProfile(p.split('/')[2]);if(!f)fail(404,'This profile is not published');return send(res,200,profilePage(f),'text/html; charset=utf-8')}
+ if(m==='GET'&&/^\/photos\/[a-f0-9]{48}$/.test(p)){const b=await repo.readPhoto(p.split('/')[2],actor);if(!b)fail(404,'Photograph not available');return send(res,200,Buffer.from(b),'image/jpeg')}
+ if(p.startsWith('/api/')){
+  if(!actor)fail(401,'Sign in required');
+  if(m==='GET'&&p==='/api/me')return send(res,200,{...actor,csrf:auth.csrf(auth.sid(req)),membership:{tier:actor.tier||'directory',billingActive:false,studioEligible:!!actor.studio_eligible,lifetimePreserved:!!actor.lifetime_preserved}});
+  if(m==='GET'&&p==='/api/me/profile')return send(res,200,{profile:await repo.get(actor)});
+  if(m==='PUT'&&p==='/api/me/profile'){const b=await input(req,25000);return send(res,200,{profile:await repo.save(actor,b.profile,b.revision)})}
+  if(m==='POST'&&p==='/api/me/submit'){const b=await input(req,1000);return send(res,200,await repo.submit(actor,b.revision))}
+  if(m==='POST'&&p==='/api/me/unpublish')return send(res,200,await repo.unpublish(actor));
+  if(m==='POST'&&p==='/api/me/photo'){
+   const b=await input(req);if(!['image/jpeg','image/png','image/webp'].includes(b.type)||typeof b.base64!=='string'||!/^[A-Za-z0-9+/]+={0,2}$/.test(b.base64))fail(400,'Choose a JPEG, PNG or WebP');const bytes=Buffer.from(b.base64,'base64');if(bytes.length>1048576)fail(413,'Use a photograph under 1 MB');let out;try{const s=sharp(bytes,{limitInputPixels:16000000,animated:false});const meta=await s.metadata();if(!['jpeg','png','webp'].includes(meta.format)||meta.pages>1)fail(400,'Invalid photograph');out=await s.rotate().resize(720,720,{fit:'inside',withoutEnlargement:true}).jpeg({quality:85}).toBuffer()}catch{fail(400,'This photograph could not be decoded')}return send(res,201,await repo.photo(actor,out));
+  }
+  if(m==='POST'&&p==='/api/feedback')return send(res,201,await repo.feedback(actor,await input(req,15000)));
+  if(m==='GET'&&p==='/api/admin/profiles')return send(res,200,{profiles:await repo.reviewQueue(actor)});
+  if(m==='GET'&&p==='/api/admin/audit')return send(res,200,{events:await repo.audit(actor)});
+  if(m==='GET'&&p==='/api/admin/feedback')return send(res,200,{feedback:await repo.feedbackList(actor)});
+  if(m==='POST'&&p==='/api/admin/review'){const b=await input(req,5000);return send(res,200,await repo.review(actor,b.owner,b.revision,b.action,b.note??''))}
+  fail(404,'Not found');
+ }
+ if(m==='GET'){
+  const assets={'/':'app.html','/index.html':'app.html','/dashboard':'app.html','/admin':'app.html','/account':'app.html','/onboarding':'app.html','/privacy':'app.html','/reset':'app.html','/network.css':'public/network.css','/network.js':'public/network.js','/robots.txt':'public/robots.txt'};
+  if(assets[p])return send(res,200,await readFile(new URL(assets[p],root)),p.endsWith('.css')?'text/css':p.endsWith('.js')?'text/javascript':p.endsWith('.txt')?'text/plain':'text/html; charset=utf-8');
+  if(['/images/angelo-segarra.jpg','/images/paintings/emergence-original.jpg'].includes(p))return send(res,200,await readFile(new URL('..'+p,root)),'image/jpeg');
+ }
+ fail(404,'Not found');
+ }catch(e){const status=e instanceof Failure?e.status:e.code==='23505'?409:500;send(res,status,{error:status===500?'Could not complete this request. Please try again.':status===409&&!(e instanceof Failure)?'This address or account is already in use.':e.message});if(status===500)console.error('Network request failed:',e.code||e.name)}});
+ server.requestTimeout=20000;server.headersTimeout=15000;
+ return server;
+}
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+ if(process.env.RENDER&&process.env.NETWORK_MODE!=='demo')throw Error('Hosted service is fictional demonstration only until durable storage and identity rollout approved');
+ const db=await openDatabase({directory:process.env.NETWORK_DATA_DIR,connectionString:process.env.CI_NETWORK_DATABASE_URL});await db.migrate();
+ const demo=process.env.NETWORK_MODE!=='pilot';const server=await createApp({db,demo,origin:process.env.NETWORK_ORIGIN,secure:!!process.env.RENDER});
+ server.listen(Number(process.env.PORT||3030),'0.0.0.0',()=>console.log('Coaching Network ready on port '+server.address().port));
+ process.on('SIGTERM',()=>{server.close(async()=>{await db.close();process.exit(0)})});
+}
