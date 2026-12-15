@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://creativeintelligence.world/sitemap.xml
