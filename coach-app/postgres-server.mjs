@@ -50,7 +50,7 @@ function registrationResponse(res,status,message,nativeForm){
 <main><h1>${message}</h1><p><a href="/${status===201?'#account-sign-in':''}">${status===201?'Continue to sign in':'Back to registration'}</a></p></main></html>`);
 }
 
-function stagingAccess(username,password){
+export function stagingAccess(username,password){
   if(!username||!password||password.length<20)return null;
   const credentials=Buffer.from(username+':'+password);
   const sign=payload=>createHmac('sha256',credentials)

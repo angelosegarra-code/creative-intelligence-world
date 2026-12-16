@@ -66,3 +66,7 @@ Network $19/$39 membership proposals remain unactivated. No new charges or subsc
 ## Required next operator action
 
 Sign in to Render in the prepared browser. Create and verify a database export on Recovery. Inspect the existing schema and backup coverage before applying the reviewed additive migration or changing the running service entry point. Preserve the current staging boundary until production authentication, recovery and privacy readiness are verified.
+
+## Subsequent backup and access verification
+
+Render authorization completed. The 06:44 UTC logical export completed and was downloaded privately. A local restore into isolated PostgreSQL 18.7 succeeded. All 18 original tables retained the same row hashes after the additive migration; eight network and seven institutional tables were added only in the restore test. Render PITR currently shows three days and exports at least seven days. The free Studio web service has no maintenance shell; no upgrade was purchased. Production SQL access remains private. Earlier references to backup being blocked by dashboard authorization are superseded by this verification. The mounted network now shares the existing private staging gate and has regression coverage for unauthenticated registration rejection.

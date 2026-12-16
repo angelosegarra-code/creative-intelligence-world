@@ -66,5 +66,13 @@ test('shared ecosystem: 3 individuals, 5 categories, 10 coaching clients, instit
  await check(session(),'/demo-invites',undefined,404);const forged=await session().call('/api/login',{email:admin.email,password},'POST',{Origin:'https://attacker.example'});assert.equal(forged.status,403);
  await new Promise(r=>server.close(r));server=null;pool=createPostgresPool({connectionString:url});adapter=createPostgresAdapter(pool);await start();
  assert.equal((await check(session(),'/network/api/directory')).profiles.length,5);await check(individuals[0].s,'/api/journey/goals/'+individuals[0].goal);const returning=session();await returning.login(coaches[0].email);assert.equal((await check(returning,'/api/me')).id,coaches[0].id);await check(returning,'/network/api/me');await check(returning,'/network/api/me/profile');
+ // The private deployment gate covers the mounted network as well as Studio.
+ await new Promise(r=>server.close(r));server=null;
+ const priorRender=process.env.RENDER,priorUser=process.env.STAGING_ACCESS_USER,priorPassword=process.env.STAGING_ACCESS_PASSWORD;
+ try{process.env.RENDER='true';process.env.STAGING_ACCESS_USER='isolated-review';process.env.STAGING_ACCESS_PASSWORD='Private-isolated-staging-only-2026!';pool=createPostgresPool({connectionString:url});adapter=createPostgresAdapter(pool);server=await createEcosystemServer({adapter,origin,publicAccess:false});await new Promise(resolve=>server.listen(55881,'127.0.0.1',resolve));
+  assert.equal((await session().call('/network/account')).status,401);
+  assert.equal((await session().call('/network/api/auth/register',{email:'must-not-register@example.test',password,consent:true})).status,401);
+  const allowed=await session().call('/network/account',undefined,'GET',{Authorization:'Basic '+Buffer.from(process.env.STAGING_ACCESS_USER+':'+process.env.STAGING_ACCESS_PASSWORD).toString('base64')});assert.equal(allowed.status,200);
+ }finally{for(const [key,value] of Object.entries({RENDER:priorRender,STAGING_ACCESS_USER:priorUser,STAGING_ACCESS_PASSWORD:priorPassword})){if(value===undefined)delete process.env[key];else process.env[key]=value}}
  console.log('SIMULATION: 3 individuals, 5 coaches, 10 coaching clients, 1 institutional administrator, 2 advisors, 6 participants; shared sign-in, photos, publication, privacy and application restart verified.');
 });

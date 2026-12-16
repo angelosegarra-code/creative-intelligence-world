@@ -1,6 +1,6 @@
-# Integrated ecosystem deployment — pending production backup and verification
+# Integrated ecosystem deployment — verified backup and private release
 
-This release combines the institutional Coach Studio modules with the network profile modules on one origin. The live main website is preserved. No production migration has run.
+This release combines the institutional Coach Studio modules with the network profile modules on one origin. The live main website is preserved. The completed Render export from 2026-12-16 06:44 UTC was downloaded privately and restored into isolated PostgreSQL 18.7. All 18 original tables retained identical row hashes after the additive migration. No private backup contents are committed.
 
 ## Reproduce isolated verification
 
@@ -44,4 +44,12 @@ Keep the previous deployed Studio commit and environment. Roll back the applicat
 
 ## Still incomplete
 
-Production backup/schema access, production migration/deploy, owner reviewer setup, SMTP or equivalent secure account recovery, account email verification, invitations delivery, commercial entitlement reconciliation, genuine consenting participant validation, and physical Android browser checks. Real account onboarding should remain closed until these are verified. Existing public coaching/team offers can continue through their established inquiry and payment routes.
+Production migration/deploy, owner reviewer setup, SMTP or equivalent secure account recovery, account email verification, invitations delivery, commercial entitlement reconciliation, genuine consenting participant validation, and physical Android browser checks. Real account onboarding should remain closed until these are verified. Existing public coaching/team offers can continue through their established inquiry and payment routes.
+
+## Backup verification on December 16
+
+Render logical export `2026-12-16T06:44Z` completed. Local restore succeeded using pg_restore 17.12 into isolated PostgreSQL 18.7. The restored production schema contained 18 public tables. All original records remained byte-equivalent through row hashes after the migration, which added eight network tables and seven institutional tables. PITR showed a three-day window; logical exports are retained for at least seven days. No external database allowlist or credentials were changed.
+
+The private release uses the existing staging gate for BOTH Studio and `/network/`. An anonymous mounted-network registration attempt is rejected in automated testing. Keep `CI_ECOSYSTEM_PUBLIC` unset until account recovery, owner reviewer provisioning, client privacy validation and entitlements are ready.
+
+For the single backed-up release only, the start command may explicitly run `node coach-app/ops/migrate-ecosystem.mjs && exec node coach-app/ecosystem-server.mjs`. After verifying the deployment, restore the ordinary start command to `node coach-app/ecosystem-server.mjs`, which never migrates during startup.

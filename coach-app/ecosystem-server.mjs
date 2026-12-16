@@ -3,7 +3,7 @@ import http from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {createPostgresAdapter} from './postgres-adapter.mjs';
-import {createPostgresServer} from './postgres-server.mjs';
+import {createPostgresServer,stagingAccess} from './postgres-server.mjs';
 import {createApp} from '../coaching-network-prototype/server.mjs';
 
 export function networkStore(pool){
@@ -16,12 +16,14 @@ export async function createEcosystemServer({adapter,origin,publicAccess=false,m
  const ready=await pool.query("SELECT to_regclass('coaching_network.memberships') AS membership,to_regclass('public.organization_learning_feedback') AS feedback");
  if(!ready.rows[0]?.membership||!ready.rows[0]?.feedback)throw Error('Apply reviewed ecosystem migration after backup before starting');
  const studio=createPostgresServer(adapter,{publicAccess});
+ const staging=process.env.RENDER&&!publicAccess?stagingAccess(process.env.STAGING_ACCESS_USER,process.env.STAGING_ACCESS_PASSWORD):null;
  const network=await createApp({db,demo:false,seedData:false,origin,secure:new URL(origin).protocol==='https:',basePath:'/network',sharedStudioLogin:true,mail});
  const response=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body))};
  const attempts=new Map();
  const server=http.createServer(async(req,res)=>{try{
   const path=new URL(req.url,origin).pathname;
   if(path==='/health'){await pool.query('SELECT 1');return response(res,200,{ok:true,storage:'postgresql',identity:'shared'})}
+  if(path.startsWith('/network')&&process.env.RENDER&&!publicAccess&&(!staging||(!staging.hasSession(req)&&!staging.hasCredentials(req))))return studio.emit('request',req,res);
   if(path==='/network'){res.writeHead(303,{Location:'/network/','Cache-Control':'no-store'});return res.end()}
   if(path.startsWith('/network/')){req.url=req.url.slice('/network'.length);return network.emit('request',req,res)}
   if(path.startsWith('/api/')&&req.method!=='GET'&&publicAccess){
