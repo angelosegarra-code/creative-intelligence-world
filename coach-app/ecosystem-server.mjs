@@ -5,19 +5,23 @@ import {createHash} from 'node:crypto';
 import {createPostgresAdapter} from './postgres-adapter.mjs';
 import {createPostgresServer,stagingAccess} from './postgres-server.mjs';
 import {createApp} from '../coaching-network-prototype/server.mjs';
+import {createAccountMailer} from './account-mail.mjs';
+import {createAccountSecurity} from './account-security.mjs';
 
 export function networkStore(pool){
  return {embedded:false,query:(sql,args=[])=>pool.query(sql,args),async transaction(work){const client=await pool.connect();try{await client.query('BEGIN');const value=await work({query:(sql,args=[])=>client.query(sql,args)});await client.query('COMMIT');return value}catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}}};
 }
 const digest=s=>createHash('sha256').update(s).digest('hex');
-export async function createEcosystemServer({adapter,origin,publicAccess=false,mail=null}={}){
+export async function createEcosystemServer({adapter,origin,publicAccess=false,mail=null,sendAccountMail=null}={}){
  if(!adapter||!origin)throw Error('Database adapter and explicit origin required');
  const pool=adapter.pool,db=networkStore(pool);
  const ready=await pool.query("SELECT to_regclass('coaching_network.memberships') AS membership,to_regclass('public.organization_learning_feedback') AS feedback");
  if(!ready.rows[0]?.membership||!ready.rows[0]?.feedback)throw Error('Apply reviewed ecosystem migration after backup before starting');
- const studio=createPostgresServer(adapter,{publicAccess});
+ let accountSecurity=null;
+ if(sendAccountMail){const table=await pool.query("SELECT to_regclass('coaching_network.account_security') AS security");if(!table.rows[0]?.security)throw Error('Apply reviewed account security migration before enabling account mail');accountSecurity=createAccountSecurity({db,mail:sendAccountMail})}
+ const studio=createPostgresServer(adapter,{publicAccess,accountSecurity,sendAccountMail});
  const staging=process.env.RENDER&&!publicAccess?stagingAccess(process.env.STAGING_ACCESS_USER,process.env.STAGING_ACCESS_PASSWORD):null;
- const network=await createApp({db,demo:false,seedData:false,origin,secure:new URL(origin).protocol==='https:',basePath:'/network',sharedStudioLogin:true,mail});
+ const network=await createApp({db,demo:false,seedData:false,origin,secure:new URL(origin).protocol==='https:',basePath:'/network',sharedStudioLogin:true,mail:sendAccountMail?((to,token)=>sendAccountMail({to,kind:'recovery',token})):mail,accountSecurity});
  const response=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body))};
  const attempts=new Map();
  const server=http.createServer(async(req,res)=>{try{
@@ -50,8 +54,10 @@ export async function createEcosystemServer({adapter,origin,publicAccess=false,m
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  if(process.env.CI_ECOSYSTEM_SCHEMA_READY!=='yes')throw Error('Verified migration and backup reference required before ecosystem startup');
+ const sendAccountMail=createAccountMailer();
+ if(process.env.CI_ECOSYSTEM_PUBLIC==='approved'&&!sendAccountMail)throw Error('Configure verified account email before public onboarding');
  const adapter=createPostgresAdapter();
- const server=await createEcosystemServer({adapter,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved'});
+ const server=await createEcosystemServer({adapter,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved',sendAccountMail});
  server.listen(Number(process.env.PORT||3100),'0.0.0.0',()=>console.log('CI World ecosystem ready'));
  process.on('SIGTERM',()=>server.close(()=>process.exit(0)));
 }

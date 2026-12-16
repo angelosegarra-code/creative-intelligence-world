@@ -43,8 +43,8 @@ ${error?'<p role="alert">'+error+'</p>':''}
 </form></main></html>`);
 }
 
-function registrationResponse(res,status,message,nativeForm){
-  if(!nativeForm)return reply(res,status,status===201?{ok:true}:{error:message});
+function registrationResponse(res,status,message,nativeForm,extra={}){
+  if(!nativeForm)return reply(res,status,status===201?{ok:true,...extra}:{error:message});
   res.writeHead(status,htmlHeaders);
   res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Coach Pilot registration</title>
 <main><h1>${message}</h1><p><a href="/${status===201?'#account-sign-in':''}">${status===201?'Continue to sign in':'Back to registration'}</a></p></main></html>`);
@@ -88,7 +88,7 @@ async function input(req,form=false){
   for await(const chunk of req){s+=chunk;if(s.length>12000)throw Error('too large')}
   return form?Object.fromEntries(new URLSearchParams(s)):JSON.parse(s||'{}');
 }
-export function createPostgresServer(adapter=createPostgresAdapter(),{publicAccess=false}={}){
+export function createPostgresServer(adapter=createPostgresAdapter(),{publicAccess=false,accountSecurity=null,sendAccountMail=null}={}){
 const db=adapter;
 const {q,all,run}=db;
 const user=async req=>{const sid=cookie(req);if(!sid)return null;return await q('SELECT u.id,u.email,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?',sha(sid),Date.now())};
@@ -98,9 +98,9 @@ const journey=createPostgresJourney({db,q,all,run,hex,active,audit,input,reply})
 const onRender=!!process.env.RENDER;
 const staging=onRender?stagingAccess(process.env.STAGING_ACCESS_USER,process.env.STAGING_ACCESS_PASSWORD):null;
 const coachDemo=createCoachDemo({q,all,run,input,reply});
-const organizationRoutes=createOrganizationRoutes({db,q,all,run,hex,sha,audit,input,reply,emailOk});
+const organizationRoutes=createOrganizationRoutes({db,q,all,run,hex,sha,audit,input,reply,emailOk,sendAccountMail});
 const acceptOrganization=acceptOrganizationInvitation({db,q,run,sha,audit,input,reply});
-const organizationParticipants=createOrganizationParticipantRoutes({db,q,all,run,hex,sha,audit,input,reply,emailOk});
+const organizationParticipants=createOrganizationParticipantRoutes({db,q,all,run,hex,sha,audit,input,reply,emailOk,sendAccountMail});
 const organizationLearning=createOrganizationLearningRoutes({db,q,all,run,hex,audit,input,reply});
 const server=http.createServer(async(req,res)=>{try{
 // Private staging gate. Fail closed on Render unless credentials are configured.
@@ -167,18 +167,19 @@ if(m==='POST'&&p==='/api/register'){
   if(!emailOk(email)||!['coach','client'].includes(b?.role)||typeof b.password!=='string'||b.password.length<14||b.password.length>128){
     return registrationResponse(res,400,'Enter a valid email, choose a role, and use a password with 14 to 128 characters.',nativeRegistration);
   }
-  const salt=hex(),pass=scryptSync(b.password,salt,64).toString('hex');
+  const id=hex(),salt=hex(),pass=scryptSync(b.password,salt,64).toString('hex');
   try{
-    await run('INSERT INTO users(id,email,role,password_salt,password_hash) VALUES(?,?,?,?,?)',hex(),email,b.role,salt,pass);
+    await db.transaction(async()=>{await run('INSERT INTO users(id,email,role,password_salt,password_hash) VALUES(?,?,?,?,?)',id,email,b.role,salt,pass);if(accountSecurity)await run('INSERT INTO coaching_network.account_security(owner_id) VALUES(?)',id)});
   }catch(error){
     if(error.code==='23505')return registrationResponse(res,409,'A demo account already exists. Sign in or use a different demo email.',nativeRegistration);
     console.error('Coach Pilot registration database write failed.');
     return registrationResponse(res,500,'Could not save the demo account. Please try again.',nativeRegistration);
   }
   if(onRender)console.info('Coach Pilot demo registration succeeded ('+b.role+').');
-  return registrationResponse(res,201,'Demo account created.',nativeRegistration);
+  let verificationEmailSent=false;if(accountSecurity){try{await accountSecurity.requestVerification({id,email});verificationEmailSent=true}catch{}}
+  return registrationResponse(res,201,accountSecurity?'Account created. Verify your email before signing in.':'Demo account created.',nativeRegistration,{verificationRequired:!!accountSecurity,verificationEmailSent});
 }
-if(m==='POST'&&p==='/api/login'){const b=await input(req),a=await q('SELECT * FROM users WHERE email=?',String(b.email||'').trim().toLowerCase());if(!a||typeof b.password!=='string'||b.password.length>128)return reply(res,401,{error:'Invalid credentials'});const check=scryptSync(b.password,a.password_salt,64),stored=Buffer.from(a.password_hash,'hex');if(stored.length!==check.length||!timingSafeEqual(check,stored))return reply(res,401,{error:'Invalid credentials'});const token=hex();await run('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)',sha(token),a.id,Date.now()+28800000);return reply(res,200,{role:a.role,email:a.email},{'Set-Cookie':'ci_coach_sid='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800'+((onRender||process.env.NODE_ENV==='production')?'; Secure':'')})}
+if(m==='POST'&&p==='/api/login'){const b=await input(req),a=await q('SELECT * FROM users WHERE email=?',String(b.email||'').trim().toLowerCase());if(!a||typeof b.password!=='string'||b.password.length>128)return reply(res,401,{error:'Invalid credentials'});const check=scryptSync(b.password,a.password_salt,64),stored=Buffer.from(a.password_hash,'hex');if(stored.length!==check.length||!timingSafeEqual(check,stored))return reply(res,401,{error:'Invalid credentials'});if(accountSecurity&&!await accountSecurity.mayLogin(a.id))return reply(res,403,{error:'Verify your email before signing in. Request a new verification email through the professional account page.'});const token=hex();await run('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)',sha(token),a.id,Date.now()+28800000);return reply(res,200,{role:a.role,email:a.email},{'Set-Cookie':'ci_coach_sid='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800'+((onRender||process.env.NODE_ENV==='production')?'; Secure':'')})}
 if(m==='POST'&&p==='/api/logout'){const sid=cookie(req);if(sid)await run('DELETE FROM sessions WHERE token_hash=?',sha(sid));return reply(res,200,{ok:true},{'Set-Cookie':'ci_coach_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'+((onRender||process.env.NODE_ENV==='production')?'; Secure':'')})}
 const actor=await user(req);if(!actor)return reply(res,401,{error:'Sign in required'});
 if(p.startsWith('/api/organization-learning/'))return await organizationLearning(req,res,p,m,actor);
@@ -188,7 +189,7 @@ if(p==='/api/organizations'||p.startsWith('/api/organizations/'))return await or
 if(p==='/api/journey'||p.startsWith('/api/journey/'))return await journey.route(req,res,p,m,actor);
 if(m==='GET'&&p==='/api/me')return reply(res,200,actor);
 if(m==='POST'&&p==='/api/logout'){const sid=cookie(req);if(sid)await run('DELETE FROM sessions WHERE token_hash=?',sha(sid));return reply(res,200,{ok:true},{'Set-Cookie':'ci_coach_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'})}
-if(m==='POST'&&p==='/api/invitations'&&actor.role==='coach'){const b=await input(req);if(!emailOk(b.email))return reply(res,400,{error:'Valid email required'});const token=hex();await run('INSERT INTO invitations(token_hash,coach_id,recipient_email,expires_at) VALUES(?,?,?,?)',sha(token),actor.id,b.email.trim().toLowerCase(),Date.now()+86400000);await audit(actor.id,'invitation_created','invitation',sha(token));return reply(res,201,{invitationToken:token,expiresInHours:24})}
+if(m==='POST'&&p==='/api/invitations'&&actor.role==='coach'){const b=await input(req);if(!emailOk(b.email))return reply(res,400,{error:'Valid email required'});const token=hex();await run('INSERT INTO invitations(token_hash,coach_id,recipient_email,expires_at) VALUES(?,?,?,?)',sha(token),actor.id,b.email.trim().toLowerCase(),Date.now()+86400000);await audit(actor.id,'invitation_created','invitation',sha(token));let emailDelivery='not-configured';if(sendAccountMail){try{await sendAccountMail({to:b.email.trim().toLowerCase(),kind:'coach-invite',token});emailDelivery='sent'}catch{emailDelivery='unconfirmed'}}return reply(res,201,{invitationToken:token,expiresInHours:24,emailDelivery})}
 if(m==='POST'&&p==='/api/invitations/accept'&&actor.role==='client'){
   const b=await input(req),key=sha(String(b.token||''));
   const accepted=await db.transaction(async()=>{

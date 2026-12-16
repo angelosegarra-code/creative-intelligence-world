@@ -39,10 +39,10 @@ async function open(id){
 }
 document.addEventListener('coach-identity',async e=>{
  clear();state.user=e.detail;
- if(state.user.role==='client'){by('organizationParticipantStudio').hidden=false;try{await refreshOwnEnrollments()}catch(err){by('organizationParticipantStatus').textContent=err.message}return;}
+ if(state.user.role==='client'){by('organizationParticipantStudio').hidden=false;try{await refreshOwnEnrollments()}catch(err){by('organizationParticipantStatus').textContent=err.message}document.dispatchEvent(new Event('organization-ready'));return;}
  if(state.user.role!=='coach')return;
  by('organizationStudio').hidden=false;
- try{await refresh()}catch(err){status(err.message)}
+ try{await refresh()}catch(err){status(err.message)}document.dispatchEvent(new Event('organization-ready'));
 });
 document.addEventListener('coach-view-cleared',clear);
 by('organizationCreate').addEventListener('click',async()=>{
@@ -50,7 +50,7 @@ by('organizationCreate').addEventListener('click',async()=>{
 });
 by('organizationInvite').addEventListener('click',async()=>{
  if(!state.selected)return status('Open an organization first.');
- try{const r=await request('organizations/'+state.selected+'/invitations','POST',{email:by('organizationInviteEmail').value});by('organizationToken').textContent=r.invitationToken;status('One-time invitation token created. It expires in 24 hours. Copy it privately; the system does not send email.');}catch(e){status(e.message)}
+ try{const r=await request('organizations/'+state.selected+'/invitations','POST',{email:by('organizationInviteEmail').value});by('organizationToken').textContent=r.invitationToken;status(r.emailDelivery==='sent'?'Invitation emailed. It expires in 24 hours.':r.emailDelivery==='unconfirmed'?'Invitation created; email delivery is unconfirmed. Share the token privately or retry.':'One-time invitation created. Email is not configured; share it privately.');}catch(e){status(e.message)}
 });
 by('organizationAccept').addEventListener('click',async()=>{
  try{await request('organizations/invitations/accept','POST',{token:by('organizationAcceptToken').value.trim()});by('organizationAcceptToken').value='';await refresh();status('Invitation accepted. Open the organization in your workspace list.');}catch(e){status(e.message)}
@@ -99,7 +99,7 @@ by('organizationLearningSave').addEventListener('click',async()=>{
 });
 by('organizationInviteParticipant').addEventListener('click',async()=>{
  if(!state.selected)return status('Open an organization first.');
- try{const data=await request('organizations/'+state.selected+'/participants/invitations','POST',{email:by('organizationParticipantEmail').value});by('organizationParticipantToken').textContent=data.invitationToken;status('Participant invitation created. Share privately with the fictional participant.')}catch(err){status(err.message)}
+ try{const data=await request('organizations/'+state.selected+'/participants/invitations','POST',{email:by('organizationParticipantEmail').value});by('organizationParticipantToken').textContent=data.invitationToken;status(data.emailDelivery==='sent'?'Participant invitation emailed. The participant must explicitly accept.':data.emailDelivery==='unconfirmed'?'Participant invitation created; email delivery is unconfirmed. Share it privately or retry.':'Participant invitation created. Share it privately.')}catch(err){status(err.message)}
 });
 by('organizationParticipantAccept').addEventListener('click',async()=>{
  try{await request('organization-participants/invitations/accept','POST',{token:by('organizationParticipantAcceptToken').value.trim()});by('organizationParticipantAcceptToken').value='';await refreshOwnEnrollments();by('organizationParticipantStatus').textContent='Enrollment accepted. You may revoke it here.'}catch(err){by('organizationParticipantStatus').textContent=err.message}

@@ -56,7 +56,7 @@ $('registrationForm').addEventListener('submit',async event=>{
     if(result?.ok&&result._status===201){
       $('email').value=email;
       $('regPass').value='';
-      status.textContent='Demo account created. Use the Sign in section below to continue.';
+      status.textContent=result.verificationRequired?(result.verificationEmailSent?'Account created. Check your email and verify before signing in.':'Account created. Email delivery is unconfirmed. Request a new verification email through the professional account page.'):'Demo account created. Use the Sign in section below to continue.';
     }else{
       status.textContent=result?.error||'Could not reach the server. Try again.';
       restoreAccess.hidden=result?._status!==401;
@@ -96,3 +96,10 @@ async function showIdentity(){
   if(result?.email)document.dispatchEvent(new CustomEvent('coach-identity',{detail:result}));
 }
 document.addEventListener('DOMContentLoaded',showIdentity,{once:true});
+
+// Capture invitation fragments before navigation; keep tokens off URL requests/referrers.
+const inviteFragment=new URLSearchParams(location.hash.slice(1));
+const pendingInvitation={kind:['coachInvite','advisorInvite','participantInvite'].find(k=>inviteFragment.has(k)),token:null};
+if(pendingInvitation.kind){const candidate=inviteFragment.get(pendingInvitation.kind);if(/^[a-f0-9]{48}$/.test(candidate||'')){pendingInvitation.token=candidate;history.replaceState(null,'',location.pathname+location.search)}}
+function showPendingInvitation(event){if(!pendingInvitation.token)return;if(pendingInvitation.kind==='coachInvite'&&event.type!=='journey-ready')return;if(pendingInvitation.kind!=='coachInvite'&&event.type!=='organization-ready')return;const ids={coachInvite:'token',advisorInvite:'organizationAcceptToken',participantInvite:'organizationParticipantAcceptToken'};const field=document.getElementById(ids[pendingInvitation.kind]);if(field){field.value=pendingInvitation.token;const note=document.createElement('p');note.textContent='Your invitation is ready. Review it and explicitly accept when you are signed in.';field.parentElement.append(note);pendingInvitation.token=null;field.scrollIntoView({block:'center'})}}
+document.addEventListener('journey-ready',showPendingInvitation);document.addEventListener('organization-ready',showPendingInvitation);

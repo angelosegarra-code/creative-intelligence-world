@@ -1,5 +1,5 @@
 // Consent-bound institutional participant enrollment. No profiles, goals or reflections returned.
-export function createOrganizationParticipantRoutes({db,q,all,run,hex,sha,audit,input,reply,emailOk}){
+export function createOrganizationParticipantRoutes({db,q,all,run,hex,sha,audit,input,reply,emailOk,sendAccountMail=null}){
  const idOk=s=>typeof s==='string'&&/^[a-f0-9]{48}$/.test(s);
  return async(req,res,path,method,actor)=>{
   if(path==='/api/organization-participants/invitations/accept'&&method==='POST'){
@@ -55,7 +55,8 @@ export function createOrganizationParticipantRoutes({db,q,all,run,hex,sha,audit,
    const token=hex();
    await run('INSERT INTO organization_participant_invitations(token_hash,organization_id,professional_id,recipient_email,expires_at) VALUES(?,?,?,?,?)',sha(token),org,actor.id,email,Date.now()+86400000);
    await audit(actor.id,'organization_participant_invited','organization',org);
-   return reply(res,201,{invitationToken:token,expiresInHours:24,note:'Fictional participants only. The participant must sign in and consent.'});
+   let emailDelivery='not-configured';if(sendAccountMail){try{await sendAccountMail({to:email,kind:'participant-invite',token});emailDelivery='sent'}catch{emailDelivery='unconfirmed'}}
+   return reply(res,201,{invitationToken:token,expiresInHours:24,emailDelivery,note:'The recipient must sign in with the invited email and explicitly accept.'});
   }
   if(!invite&&method==='GET'){
    if(membership.role!=='professional')return reply(res,200,{participants:[]});

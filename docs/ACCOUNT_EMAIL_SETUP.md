@@ -1,0 +1,47 @@
+# Account email and founder administration — December 16, 2026
+
+## Implemented and isolated-tested
+
+- Signed account-mail transport uses RSA-2048 / RSASSA-PKCS1-v1_5 / SHA-256. The private key stays outside Git and will be stored only in the existing Render service environment. The separate Apps Script project contains the public verification key, not a shared secret.
+- The relay permits fixed verification, recovery, coach-invitation, advisor-invitation and participant-invitation templates. URLs target the fixed Studio origin. It rejects stale signatures, extra recipients and unauthorized templates. Request IDs prevent repeated delivery; uncertain sends are not automatically replayed.
+- Relay limit is 40 recipients per rolling 24 hours, with at least 20 remaining Apps Script recipient quota reserved. This is a free pilot transport, not an unlimited commercial email service. Check the account-wide quota, which is shared with other scripts.
+- New registrations require verification when account mail is enabled. Tokens are hashed in PostgreSQL, expire after 30 minutes and are single use. Existing users without a security record retain their existing access.
+- Password reset invalidates all existing sessions. Studio, network and institutional invitation handlers report whether delivery was sent, unconfirmed or not configured. Receiving an invitation does not automatically accept it or share client information.
+- Invitation/verification tokens use URL fragments and are removed from browser history after capture. Users must confirm verification or accept an invitation explicitly.
+- The operator-only founder provisioning command requires an explicitly named, verified professional account. It grants directory reviewer access and records an audit event; it does not grant private client access or change passwords.
+
+## Actual tests
+
+26 Studio/account-security tests passed, zero failures/skips. Seven network tests passed. New coverage includes signed relay forgery/replay/quota rejection; both Studio and network registration verification; single-use verification; reset-driven session invalidation; legacy account access; all three invitation mail kinds; founder privilege refusal before verification and refusal for participant accounts; and explicit verified reviewer provisioning in isolated storage.
+
+No real client, advisor or founder privilege change has been performed by these tests. Real mail delivery and founder enrollment are not yet verified.
+
+## Separate Google Apps Script project
+
+Project: CI World Secure Account Mail
+
+https://script.google.com/home/projects/13cAHX5e2uL9PiusImLHaZuVbkf7r8xSIEmB4YmsYdYbs9uvm7WuPUk-q/edit
+
+Owner visible in the editor: Angelo Segarra, angelo.segarra@gmail.com.
+
+The working quiz and analytics projects are unchanged. The new project's manifest requests only `https://www.googleapis.com/auth/script.send_mail`. It cannot read the Gmail inbox. Google authorization is required before using MailApp. Keep normal error logging enabled; never log request payloads, recipients or tokens.
+
+## Activation sequence
+
+1. Complete the founder's Google authorization for the send-only scope. Authorize the actual relay project, not a similarly named project. Run `authorizeAccountMail` to check that authorization succeeds without sending a message.
+2. Deploy this separate project as a web app executing as Angelo. Server requests must be reachable without a Google browser session; every POST still requires a valid private-key signature. Review this security-sensitive publication before activation. Never deploy an unsigned relay.
+3. Record the resulting exact `https://script.google.com/macros/s/.../exec` URL. Set CI_ACCOUNT_MAIL_URL and CI_ACCOUNT_MAIL_PRIVATE_KEY together on the existing Studio service without displaying the key. No new paid service is needed. Never set only one of these variables, as startup intentionally fails on incomplete configuration.
+4. Create a fresh logical backup on the existing database Recovery page before applying `node coach-app/ops/migrate-account-security.mjs`. This adds one new network security table; existing users/passwords/client records are not changed. Supply the verified CI_ECOSYSTEM_BACKUP_REFERENCE. Keep public onboarding closed.
+5. Deploy the tested private application and verify recovery/verification/invitation delivery to the owner's inbox. Do not send messages to real clients or other people during technical testing.
+6. Founder creates their own account/password through the secure browser flow and verifies their email. For an existing founder account, explicitly run `node coach-app/ops/prepare-founder-verification.mjs --send-founder-verification` with CI_FOUNDER_EMAIL set to the verified owner email. This preserves legacy login access and grants no privileges.
+7. With the founder's explicit reviewer permission, run `node coach-app/ops/provision-founder.mjs --grant-verified-founder-reviewer`. Do not substitute a shared demo reviewer. Verify the administrative dashboard and audit entry privately.
+8. Perform consenting-participant privacy validation, entitlement reconciliation and Android checks before deciding to open public onboarding. Email authorization alone does not open the site or authorize new charges.
+
+## Remaining blockers
+
+Google authorization, signed relay deployment, real inbox confirmation, the founder's own secure account creation/verification, and private rendered administrative checks. These require the owner's account authorization or participation. They must not be described as completed based on isolated tests.
+
+## References
+
+- https://developers.google.com/apps-script/reference/mail/mail-app — send-only MailApp scope; no inbox access.
+- https://developers.google.com/apps-script/guides/services/quotas — per-user recipient quotas may change and are shared with associated services.

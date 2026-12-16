@@ -8,9 +8,9 @@ import {profiles} from './profiles.mjs';
 import {seed,demoAccounts} from './seed.mjs';
 import {profilePage} from './views.mjs';
 const root=new URL('./',import.meta.url);
-export async function createApp({db,demo=true,mail=null,origin,secure=false,seedData=true,basePath='',sharedStudioLogin=false}={}){
+export async function createApp({db,demo=true,mail=null,origin,secure=false,seedData=true,basePath='',sharedStudioLogin=false,accountSecurity=null}={}){
  if(seedData&&demo)await seed(db);
- const auth=identity(db,{demo,mail}),repo=profiles(db);
+ const auth=identity(db,{demo,mail,accountSecurity}),repo=profiles(db);
  const send=(res,status,data,type='application/json; charset=utf-8',extra={})=>{if((type.startsWith('text/html')||type.startsWith('text/javascript'))&&Buffer.isBuffer(data))data=data.toString('utf8');if(!demo&&typeof data==='string'&&type.startsWith('text/html'))data=data.replace(/(<section[^>]+id="demo-accounts"[^>]*>)[\s\S]*?<\/section>/,'$1<div id="demo-list"></div></section>').replaceAll('Create a test account','Create a professional account').replaceAll('create a test account','create a professional account').replaceAll('I understand this is a fictional-data preview and have read the','I have read the').replaceAll('Coaching Network · Development preview','Coaching Network').replaceAll('CI World Development','Creative Intelligence World').replaceAll('One identity architecture using Coach Studio’s account contract. The hosted development preview is isolated; your existing Studio password is not used here.','Use one professional account for your directory page and eligible Coach Studio access. Existing Studio credentials work on this shared service.').replaceAll('your-name@practice.example','your-name@practice.com');if(!demo&&typeof data==='string'&&type.startsWith('text/javascript'))data=data.replaceAll('art@practice.example','').replaceAll('Explore-possibilities-2026!','');if(basePath&&typeof data==='string'&&type.startsWith('text/html'))data=data.replace(/(href|src|action)="\/(?!\/)/g,'$1="'+basePath+'/').replace('<html lang="en"','<html lang="en" data-network-base="'+basePath+'"');res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",...(secure?{'Strict-Transport-Security':'max-age=31536000'}:{}),...extra});res.end(type.startsWith('application/json')?JSON.stringify(data):data)};
  async function input(req,max=1500000){if(Number(req.headers['content-length'])>max)fail(413,'Upload is too large');let size=0,buf=[];for await(const chunk of req){size+=chunk.length;if(size>max)fail(413,'Upload is too large');buf.push(chunk)}try{return JSON.parse(Buffer.concat(buf).toString()||'{}')}catch{fail(400,'Invalid JSON')}}
  const server=http.createServer(async(req,res)=>{try{
@@ -24,13 +24,15 @@ export async function createApp({db,demo=true,mail=null,origin,secure=false,seed
   if(req.headers['content-type']?.split(';')[0]!=='application/json')fail(415,'JSON required');
   if(!p.startsWith('/api/auth/')&&actor&&req.headers['x-csrf-token']!==auth.csrf(auth.sid(req)))fail(403,'Security token expired. Sign in again.');
  }
- if(m==='GET'&&p==='/api/config')return send(res,200,{demo,storage:db.embedded?'development-only':'isolated-postgres',recoveryAvailable:!!mail,subscriptionsActive:false,sharedStudioLoginActive:sharedStudioLogin,demoAccounts:demo?demoAccounts.map(a=>({email:a.email,name:a.name})):[]});
+ if(m==='GET'&&p==='/api/config')return send(res,200,{demo,storage:db.embedded?'development-only':'isolated-postgres',recoveryAvailable:!!mail,subscriptionsActive:false,sharedStudioLoginActive:sharedStudioLogin,emailVerificationRequired:!!accountSecurity,demoAccounts:demo?demoAccounts.map(a=>({email:a.email,name:a.name})):[]});
  if(p.startsWith('/api/auth/')&&m==='POST'){
   const b=await input(req,20000),peer=secure?(req.headers['x-forwarded-for']||req.socket.remoteAddress).split(',').at(-1).trim():req.socket.remoteAddress;
   if(p==='/api/auth/logout'){if(!actor||req.headers['x-csrf-token']!==auth.csrf(auth.sid(req)))fail(403,'Security token required');await auth.logout(req);return send(res,200,{ok:true},undefined,{'Set-Cookie':auth.cookie('',secure)})}
   await auth.limit(peer+':'+p,p.endsWith('recover')?5:20);
-  if(p==='/api/auth/register'){const a=await auth.register(b);return send(res,201,{ok:true,id:a.id})}
+  if(p==='/api/auth/register'){const a=await auth.register(b);return send(res,201,{ok:true,id:a.id,verificationRequired:a.verificationRequired,verificationEmailSent:a.verificationEmailSent})}
   if(p==='/api/auth/login'){await auth.limit('account:'+String(b.email).toLowerCase(),12);const s=await auth.login(b);return send(res,200,{ok:true},undefined,{'Set-Cookie':auth.cookie(s.token,secure)})}
+  if(p==='/api/auth/verify'){if(!accountSecurity)fail(503,'Email verification is not configured');if(!await accountSecurity.verify(b.token))fail(400,'Verification link expired or already used');return send(res,200,{ok:true,message:'Email verified. You can sign in.'})}
+  if(p==='/api/auth/resend-verification'){if(!accountSecurity)fail(503,'Email verification is not configured');await auth.limit('verify:'+String(b.email).toLowerCase(),3);return send(res,200,await accountSecurity.resend(b.email))}
   if(p==='/api/auth/recover'){if(b.email)await auth.limit('recover:'+String(b.email).toLowerCase(),3);return send(res,200,await auth.recover(b))}
   if(p==='/api/auth/reset')return send(res,200,await auth.reset(b));
   fail(404,'Not found');

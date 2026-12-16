@@ -355,13 +355,14 @@
     if (!result) return;
     modes = result.perspectives;
     await refresh();
+    document.dispatchEvent(new Event('journey-ready'));
   });
 
   $('invite').addEventListener('click', async () => {
     const status = $('invitationStatus');
     status.textContent = '';
     const result = await api('invitations','POST',{ email: $('clientEmail').value.trim() });
-    if (result) status.textContent = 'Invitation token: ' + result.invitationToken;
+    if (result) status.textContent = (result.emailDelivery==='sent'?'Invitation emailed. ':result.emailDelivery==='unconfirmed'?'Email delivery is unconfirmed. ':'Email is not configured. ')+'Private invitation token: '+result.invitationToken;
     else if (actor) status.textContent = $('journeyStatus').textContent;
   });
   $('accept').addEventListener('click', async () => {

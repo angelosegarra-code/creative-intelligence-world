@@ -1,5 +1,5 @@
 // Organization pilot API. No participant data or reflections are exposed here.
-export function createOrganizationRoutes({db,q,all,run,hex,sha,audit,input,reply,emailOk}){
+export function createOrganizationRoutes({db,q,all,run,hex,sha,audit,input,reply,emailOk,sendAccountMail=null}){
  const validId=id=>typeof id==='string'&&/^[a-f0-9]{48}$/.test(id);
  const admin=async(actor,id)=>!!await q("SELECT 1 FROM organization_members WHERE organization_id=? AND user_id=? AND role='admin'",id,actor.id);
  const member=async(actor,id)=>!!await q("SELECT 1 FROM organization_members WHERE organization_id=? AND user_id=?",id,actor.id);
@@ -54,7 +54,8 @@ export function createOrganizationRoutes({db,q,all,run,hex,sha,audit,input,reply
    const token=hex(),expires=Date.now()+86400000;
    await run('INSERT INTO organization_invitations(token_hash,organization_id,invited_by,recipient_email,expires_at) VALUES(?,?,?,?,?)',sha(token),id,actor.id,email,expires);
    await audit(actor.id,'organization_invitation_created','organization',id);
-   return reply(res,201,{invitationToken:token,expiresInHours:24,note:'Private testing only. Share token through a secure channel.'});
+   let emailDelivery='not-configured';if(sendAccountMail){try{await sendAccountMail({to:email,kind:'advisor-invite',token});emailDelivery='sent'}catch{emailDelivery='unconfirmed'}}
+   return reply(res,201,{invitationToken:token,expiresInHours:24,emailDelivery,note:'The recipient must sign in with the invited email and explicitly accept.'});
   }
   return reply(res,404,{error:'Not found'});
  };

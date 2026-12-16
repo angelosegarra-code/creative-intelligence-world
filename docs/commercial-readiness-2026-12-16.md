@@ -97,3 +97,7 @@ No additional costs were incurred or approved. The database compute is the user-
 ## Next operational work
 
 Complete secure recovery/invitation delivery, owner-owned reviewer access, commercial entitlement reconciliation and consenting participant privacy validation. Any new credential authorization, security-sensitive privilege assignment, paid upgrade or public-opening decision must be handled explicitly. No additional approval for the already completed additive migration is needed.
+
+## Account-security implementation checkpoint
+
+The account email, verification and verified-founder provisioning release is implemented and has passed 26 Studio/security tests plus seven network tests. It is not activated until Google authorization, signed mail relay deployment, an additional backed-up security-table migration and live inbox checks. The founder must create/verify their own account before reviewer permissions can be granted. See `docs/ACCOUNT_EMAIL_SETUP.md` for exact scope, evidence and the separate Google Apps Script project. Public onboarding remains closed.
