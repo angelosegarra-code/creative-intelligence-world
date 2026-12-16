@@ -14,7 +14,7 @@
 
 26 Studio/account-security tests passed, zero failures/skips. Seven network tests passed. New coverage includes signed relay forgery/replay/quota rejection; both Studio and network registration verification; single-use verification; reset-driven session invalidation; legacy account access; all three invitation mail kinds; founder privilege refusal before verification and refusal for participant accounts; and explicit verified reviewer provisioning in isolated storage.
 
-No real client, advisor or founder privilege change has been performed by these tests. Real mail delivery and founder enrollment are not yet verified.
+No real client, advisor or founder privilege change has been performed by these tests. Live signed delivery and owner inbox receipt were verified on December 16. Founder enrollment is not yet verified.
 
 ## Separate Google Apps Script project
 
@@ -37,9 +37,18 @@ The working quiz and analytics projects are unchanged. The new project's manifes
 7. With the founder's explicit reviewer permission, run `node coach-app/ops/provision-founder.mjs --grant-verified-founder-reviewer`. Do not substitute a shared demo reviewer. Verify the administrative dashboard and audit entry privately.
 8. Perform consenting-participant privacy validation, entitlement reconciliation and Android checks before deciding to open public onboarding. Email authorization alone does not open the site or authorize new charges.
 
+## Live activation evidence
+
+- Owner completed the send-only Google authorization. `authorizeAccountMail` completed successfully at 19:21 Jakarta.
+- Version 1 of the signed mail relay was published at 19:24 Jakarta. GET readiness returned ready=true; unsigned POST returned rejected. Private signing key matches the deployed public key and is saved only in the existing Render service environment.
+- Fresh Render logical export: `dpg-dbugsgtg1s2s73bqpt10-a/2026-12-16T12:27Z.dir.tar.gz`, available before migration.
+- Deployment `dep-dch88apksfps738rhs7g` ran the explicit one-table security migration. Log: “Account security schema verified; existing identity records unchanged.” It became Live. The ordinary start command was restored immediately afterward.
+- A signed verification-format test reached the owner's inbox at 19:29 Jakarta (message 1a27ed3f7763b2a4), although its transport confirmation exceeded the original 15-second timeout. A second signed recovery-format test returned HTTP 200 / sent in 12,998 ms. Both use inert test tokens and do not activate or reset an account. Sender timeout is increased to 60 seconds; uncertain outcomes are still never claimed as delivered or retried automatically.
+- These are relay tests, not a verified founder enrollment or a complete live customer journey. Public onboarding remains closed.
+
 ## Remaining blockers
 
-Google authorization, signed relay deployment, real inbox confirmation, the founder's own secure account creation/verification, and private rendered administrative checks. These require the owner's account authorization or participation. They must not be described as completed based on isolated tests.
+The founder's own secure account creation/verification, verified reviewer provisioning, and private rendered administrative checks require the owner's participation. Consenting-participant privacy validation, entitlements and Android checks remain prerequisites for public onboarding.
 
 ## References
 
