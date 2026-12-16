@@ -1,4 +1,4 @@
-# Integrated ecosystem deployment — verified backup; production approval pending
+# Integrated ecosystem deployment — private production release completed
 
 This release combines the institutional Coach Studio modules with the network profile modules on one origin. The live main website is preserved. The completed Render export from 2026-12-16 06:44 UTC was downloaded privately and restored into isolated PostgreSQL 18.7. All 18 original tables retained identical row hashes after the additive migration. No private backup contents are committed.
 
@@ -44,7 +44,7 @@ Keep the previous deployed Studio commit and environment. Roll back the applicat
 
 ## Still incomplete
 
-Explicit production migration approval and private deployment, owner reviewer setup, SMTP or equivalent secure account recovery, account email verification, invitations delivery, commercial entitlement reconciliation, genuine consenting participant validation, and physical Android browser checks. Real account onboarding should remain closed until these are verified. Existing public coaching/team offers can continue through their established inquiry and payment routes.
+Owner reviewer setup, SMTP or equivalent secure account recovery, account email verification, invitations delivery, commercial entitlement reconciliation, genuine consenting participant validation, and physical Android browser checks. Real account onboarding should remain closed until these are verified. Existing public coaching/team offers can continue through their established inquiry and payment routes.
 
 ## Backup verification on December 16
 
@@ -54,6 +54,10 @@ The private release uses the existing staging gate for BOTH Studio and `/network
 
 For the single backed-up release only, the start command may explicitly run `node coach-app/ops/migrate-ecosystem.mjs && exec node coach-app/ecosystem-server.mjs`. After verifying the deployment, restore the ordinary start command to `node coach-app/ecosystem-server.mjs`, which never migrates during startup.
 
-## Approval boundary encountered
+## Approved private production release
 
-Automatic approval review rejected the production migration start-command change before execution. Do not retry the same action or route it through another mechanism without approval. Production Studio settings were restored: original branch, root, commands and auto-deploy preference. CI_ECOSYSTEM_SCHEMA_READY is pending-migration-approval. No production migration ran. Ask the founder specifically to approve the backed-up additive migration and private integrated deployment. The existing demo service alone was updated using temporary fictional storage; it does not execute ecosystem migrations or connect to customer records.
+The founder explicitly approved the backed-up additive migration and private deployment. Render deployment `dep-dch3k8s0916s739rj7ig` became live on December 16 at 07:14 UTC / 14:14 Jakarta from commit `c515067e4a7fdc938938ec5d8c65738ee5aceee9`. Logs confirmed the migration account-count preservation check and application readiness. Health returned HTTP 200; anonymous network and Studio API requests returned HTTP 401.
+
+The saved start command is now `node coach-app/ecosystem-server.mjs`; ordinary restarts do not migrate. Root is `.`, build installs both packages with dev dependencies omitted, health path is `/health`, branch is the integration branch. Auto-deploy is OFF during controlled rollout. Keep original DATABASE_URL and staging credentials. CI_ECOSYSTEM_SCHEMA_READY is yes; CI_ECOSYSTEM_PUBLIC is not set.
+
+The initial automatic review rejection was resolved by the founder’s explicit approval; it is not a remaining migration blocker. The second deployment `dep-dch3l2pksfps738db4jg` became live at 07:16 UTC / 14:16 Jakarta. Logs confirmed ordinary server startup without a migration command, and the PostgreSQL/shared-identity health endpoint remained healthy. Keep all remaining public readiness requirements in place.

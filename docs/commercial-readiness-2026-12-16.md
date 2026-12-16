@@ -1,6 +1,6 @@
 # Creative Intelligence World — commercial readiness, December 16, 2026
 
-The redesigned public website and real coach finder are live. The integrated backend is implemented and passes isolated PostgreSQL simulations, but has not been deployed against the production database. Production migration requires explicit approval after automatic approval review rejected the migration command. The original Studio deployment configuration has been restored.
+The redesigned public website and real coach finder are live. Following the founder’s explicit approval, the backed-up additive migration completed successfully on the existing production database on December 16 at 14:14 Jakarta. The combined application is deployed privately on the existing Studio service. Public real-client onboarding remains restricted pending account-security, entitlement and privacy readiness checks.
 
 ## Public customer routes
 
@@ -70,13 +70,15 @@ Render logical export `2026-12-16T06:44Z` completed, was downloaded privately, a
 
 Render displayed a three-day point-in-time recovery window and logical export retention of at least seven days. A destructive restore or paid recovery instance has not been attempted and would require approval. Create a fresh export before a later migration if this one is no longer current.
 
-The existing free Studio web service has no maintenance shell or pre-deploy command. The attempted release configuration would have run the reviewed migration once before the integrated server, followed by restoration of the normal non-migrating start command. Automatic approval review rejected that action as an unapproved production database mutation. It did not execute.
+The existing free Studio web service has no maintenance shell or pre-deploy command. After the founder explicitly approved the backed-up additive migration and private deployment, Render deployed commit `c515067e4a7fdc938938ec5d8c65738ee5aceee9` as `dep-dch3k8s0916s739rj7ig`. Logs confirmed `Ecosystem schema verified; existing accounts preserved.` and `CI World ecosystem ready`. The migration checked existing account counts within its transaction. The earlier restore rehearsal compared every original row across 18 tables; production verification must not be described as a second full row-hash comparison.
 
-The running Studio remains on `prototype/coach-dashboard-v1`, root `coach-app/`, build `npm ci --omit=dev`, start `npm run start:postgres`, original auto-deploy-on-commit preference restored. No new Studio deploy was triggered. The schema-ready setting is explicitly `pending-migration-approval`. Other preparation settings are inert until an approved integration release. Production migration and public opening have not occurred.
+Live `/health` returned HTTP 200 with PostgreSQL storage and shared identity. Unauthenticated `/network/account`, `/network/api/directory` and `/api/me` returned HTTP 401, verifying that the private boundary remains in place. No production fictional accounts were created.
+
+Studio now uses branch `feature/ecosystem-production-integration`, root `.`, build `npm ci --omit=dev --prefix coach-app && npm ci --omit=dev --prefix coaching-network-prototype`, start `node coach-app/ecosystem-server.mjs`, health path `/health`. The one-time migration command has been removed from the saved start command. Automatic deployments are deliberately OFF during the controlled private rollout. DATABASE_URL and staging credentials remain unchanged. CI_ECOSYSTEM_SCHEMA_READY is yes and CI_ECOSYSTEM_PUBLIC remains unset. The second deployment `dep-dch3l2pksfps738db4jg` became live at 07:16 UTC / 14:16 Jakarta. Logs showed only the ordinary server command and readiness, with no migration execution. The PostgreSQL/shared-identity health endpoint remained healthy after replacement of the first application instance.
 
 ## Remaining commercial blockers
 
-1. Explicit approval for the backed-up additive production migration and private integrated deployment; then verify the real service and retained account records.
+1. Complete authenticated rendered checks of the integrated production workspace. Migration and private deployment are completed; public opening is not approved by that private-release decision.
 2. Secure production account-recovery and invitation email delivery, account email verification and founder-owned reviewer provisioning. Working quiz emails do not supply these security functions.
 3. Reconcile existing lifetime access and commercial entitlements; verify Stripe post-purchase fulfillment/webhooks. No real checkout was submitted.
 4. Genuine consenting participant validation and privacy review before opening confidential client workflows commercially.
@@ -92,6 +94,6 @@ Free Directory Membership and the proposed $19/month Professional / $39/month Pr
 
 No additional costs were incurred or approved. The database compute is the user-confirmed $6/month plan. Existing free web services can sleep and delay first visits. Any paid web-service upgrade, new service, larger storage or other financial commitment requires separate approval.
 
-## Decision needed
+## Next operational work
 
-Approve applying the already rehearsed additive migration to the backed-up existing database and deploying the integrated application privately on the existing Studio service. This creates the new network/institutional tables while preserving current accounts and records. It does not authorize paid services, new prices, public client onboarding or removal of staging restrictions before readiness checks pass.
+Complete secure recovery/invitation delivery, owner-owned reviewer access, commercial entitlement reconciliation and consenting participant privacy validation. Any new credential authorization, security-sensitive privilege assignment, paid upgrade or public-opening decision must be handled explicitly. No additional approval for the already completed additive migration is needed.
