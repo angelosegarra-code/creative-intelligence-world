@@ -40,13 +40,18 @@ The deployment entry point refuses to auto-migrate. A separate transaction-prote
 - Existing self-coaching scoring, consent, spam, retry and archetype regression suite passed.
 - Expanded simulation: 3 individual learners; 5 coaches across all five dimensions; 10 coaching clients; 1 institutional administrator; 2 advisors; 6 participants. All synthetic and confined to local test storage.
 - Covered registration, sign-in, shared sessions, five approved directory profiles, image upload/privacy, invitation acceptance and replay prevention, private goals, experiments, reflections, progress, advisor feedback, administrator count-only reporting, cross-account denial and application restart persistence.
-- Recovery tokens and session revocation are tested using an injected mail sink. Production recovery delivery is not configured or verified.
+- Live self-coaching and archetype quiz report emails were submitted through the website and received in the connected inbox on December 16 at 13:36 Jakarta. Self-coaching email contained all three scores and practical exercises. Audience rows recorded both sources; future-insights consent remained FALSE.
+- Recovery tokens and session revocation are tested using an injected mail sink. Production account-recovery delivery is not configured or verified.
+- The live public coach finder was browser-checked for name filtering, category filtering, empty-result resource links and contact routes.
+- Stripe checkout displayed the existing $19.95 lifetime product, one payment with no subscription, in live mode. No purchase was submitted.
+- Additional isolated capacity fixtures verify rejection beyond three advisors and fifteen active participants; accepted invitations and existing enrollment records are preserved.
+- npm production dependency audits: zero reported vulnerabilities in Studio and network packages at review time.
 - The original Creative Intelligence Profile is imported into the learning workflow; no new assessment or validity claim is introduced.
 
 ## Not yet commercially verified
 
 - Production shared account integration, permanent network profiles and reviewed admin provisioning.
-- Real inbox delivery, email verification and automated invitation/recovery delivery.
+- Account email verification and automated Studio invitation/recovery delivery. The existing quiz-report inbox delivery is verified.
 - Stripe webhook/entitlement reconciliation and the complete post-purchase registration journey. No real purchase was made.
 - Genuine consenting client/coach validation and privacy review.
 - Physical Android browser testing and rendered browser testing of the new unified backend.

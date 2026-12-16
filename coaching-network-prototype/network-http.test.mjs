@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import sharp from 'sharp';
+import {openDatabase} from './db.mjs';
+import {createApp} from './server.mjs';
+import {identity,sha,scrypt} from './identity.mjs';
+const pass='Fictional-strong-password-2026';
+async function start(opts={}){const db=await openDatabase({directory:opts.directory});await db.migrate();const server=await createApp({db,seedData:false,...opts});await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;return {db,server,origin,async close(){await new Promise(r=>server.close(r));await db.close()}}}
+function browser(app){let cookie='',csrf='';return {async call(path,body,method=body?'POST':'GET',extra={}){const r=await fetch(app.origin+path,{method,headers:{Origin:app.origin,...(body?{'Content-Type':'application/json'}:{}),Cookie:cookie,...(csrf?{'X-CSRF-Token':csrf}:{}),...extra},...(body?{body:JSON.stringify(body)}:{})});if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];let data;const type=r.headers.get('content-type');if(type?.startsWith('application/json'))data=await r.json();else data=await r.text();return {status:r.status,data,headers:r.headers}},async login(email){const r=await this.call('/api/auth/login',{email,password:pass});assert.equal(r.status,200);const m=await this.call('/api/me');csrf=m.data.csrf;return m.data},getCookie:()=>cookie}}
+const data=(slug,name,specialty)=>({slug,name,specialty,headline:'A new perspective',bio:'Fictional test profile',location:'Jakarta',languages:'English, Indonesian',approach:'Reflective coaching',website:'https://example.com',contact:'https://example.com/contact',credentials:'Sample qualification',philosophy:'Your choices remain yours',services:'Coaching conversations',articles:'Sample publication',events:'Example workshop',social:'https://example.com/social'});
+test('three independent HTTP practices, image approval, filters, restart durability, review and isolation',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'ci-network-'));let a=await start({directory});t.after(async()=>{if(a)await a.close();await rm(directory,{recursive:true,force:true})});
+ const admin=browser(a),coaches=[];
+ for(const [i,specialty] of ['Art & creativity','Leadership','Life transitions'].entries()){
+  const b=browser(a),email=`coach${i}@practice.example`;const r=await b.call('/api/auth/register',{email,password:pass,consent:true});assert.equal(r.status,201);const actor=await b.login(email);const p=data('practice-'+i,'Practice '+i,specialty);assert.equal((await b.call('/api/me/profile',{profile:p,revision:0},'PUT')).status,200);coaches.push({b,email,actor,p});
+ }
+ assert.equal((await browser(a).call('/api/directory')).data.profiles.length,0);
+ assert.equal((await coaches[0].b.call('/api/admin/profiles')).status,403);
+ assert.equal((await coaches[1].b.call('/api/me/profile/'+coaches[0].actor.id)).status,404);
+ assert.equal((await browser(a).call('/api/me/profile')).status,401);
+ assert.equal((await coaches[0].b.call('/api/me/profile',{profile:{...coaches[0].p,owner_id:coaches[1].actor.id},revision:1},'PUT')).status,400);
+ assert.equal((await coaches[0].b.call('/api/me/profile',{profile:coaches[0].p,revision:0},'PUT')).status,409);
+ const png=await sharp({create:{width:12,height:12,channels:3,background:'blue'}}).png().toBuffer();
+ const upload=await coaches[0].b.call('/api/me/photo',{type:'image/png',base64:png.toString('base64')});assert.equal(upload.status,201);const photoId=upload.data.id;
+ assert.equal((await browser(a).call('/photos/'+photoId)).status,404);
+ assert.equal((await coaches[1].b.call('/api/me/profile',{profile:{...coaches[1].p,photoId},revision:1},'PUT')).status,403);
+ coaches[0].p.photoId=photoId;assert.equal((await coaches[0].b.call('/api/me/profile',{profile:coaches[0].p,revision:1},'PUT')).status,200);
+ assert.equal((await coaches[0].b.call('/api/me/photo',{type:'image/svg+xml',base64:Buffer.from('<svg/>').toString('base64')})).status,400);
+ assert.equal((await coaches[0].b.call('/api/me/photo',{type:'image/png',base64:Buffer.from('not a photo').toString('base64')})).status,400);
+ const r=await admin.call('/api/auth/register',{email:'admin@network.example',password:pass,consent:true});assert.equal(r.status,201);
+ await a.db.query('UPDATE coaching_network.memberships SET reviewer=true WHERE owner_id=$1',[r.data.id]);await admin.login('admin@network.example');
+ for(const [i,c] of coaches.entries()){const rev=i===0?2:1;assert.equal((await c.b.call('/api/me/submit',{revision:rev})).status,200);assert.equal((await admin.call('/api/admin/review',{owner:c.actor.id,revision:rev,action:'approve',note:'Fixture reviewed'})).status,200)}
+ assert.equal((await browser(a).call('/api/directory')).data.profiles.length,3);
+ for(const query of ['specialty=Leadership','location=Jakarta','language=Indonesian','approach=Reflective','q=Practice%201'])assert.ok((await browser(a).call('/api/directory?'+query)).data.profiles.length>0);
+ assert.equal((await browser(a).call('/api/directory?language=Italian')).data.profiles.length,0);
+ const pub=await browser(a).call('/coaches/practice-0');assert.equal(pub.status,200);assert.match(pub.data,/Sample publication/);assert.ok(!pub.data.includes(coaches[0].email));assert.ok(!pub.data.includes('password_hash'));
+ assert.equal((await browser(a).call('/photos/'+photoId)).status,200);
+ const original=(await coaches[0].b.call('/api/me/profile')).data.profile;assert.equal(original.revision,2);
+ await coaches[0].b.call('/api/me/profile',{profile:{...coaches[0].p,name:'Edited private draft'},revision:2},'PUT');
+ assert.ok(!(await browser(a).call('/coaches/practice-0')).data.includes('Edited private draft'));
+ assert.equal((await admin.call('/api/admin/review',{owner:coaches[0].actor.id,revision:2,action:'approve'})).status,409);
+ await coaches[0].b.call('/api/me/submit',{revision:3});await admin.call('/api/admin/review',{owner:coaches[0].actor.id,revision:3,action:'reject',note:'Please revise'});
+ assert.equal((await coaches[0].b.call('/api/me/profile')).data.profile.review_note,'Please revise');
+ const feedback=await coaches[0].b.call('/api/feedback',{category:'usability',message:'Fictional feedback'});assert.equal(feedback.status,201);
+ assert.equal((await coaches[1].b.call('/api/admin/feedback')).status,403);
+ assert.equal((await admin.call('/api/admin/feedback')).data.feedback.length,1);
+ const history=(await admin.call('/api/admin/audit')).data.events;assert.ok(history.some(e=>e.action==='reject'));
+ await a.close();a=null;a=await start({directory});const anon=browser(a);
+ assert.equal((await anon.call('/api/directory')).data.profiles.length,3,'approved profiles survive application/database restart');
+ assert.equal((await anon.call('/photos/'+photoId)).status,200,'approved image survives restart');
+ const admin2=browser(a);await admin2.login('admin@network.example');
+ assert.equal((await admin2.call('/api/admin/review',{owner:coaches[0].actor.id,revision:3,action:'suspend',note:'Fixture suspension'})).status,200);
+ assert.equal((await anon.call('/coaches/practice-0')).status,404);assert.equal((await anon.call('/photos/'+photoId)).status,404);
+ const c0=browser(a);await c0.login(coaches[0].email);assert.equal((await c0.call('/api/me/profile')).status,403);
+ assert.equal((await admin2.call('/api/admin/review',{owner:coaches[0].actor.id,revision:3,action:'restore',note:'Fixture restored'})).status,200);
+ assert.equal((await anon.call('/coaches/practice-0')).status,404,'restore does not republish');
+ const c1=browser(a);await c1.login(coaches[1].email);await c1.call('/api/me/unpublish',{});assert.equal((await anon.call('/coaches/practice-1')).status,404);
+ assert.equal((await anon.call('/api/admin/audit')).status,401);
+});
+test('shared Studio credential/session contract, recovery single-use, expiry and role boundaries',async t=>{
+ const mails=[];const a=await start({mail:async(email,token)=>mails.push({email,token})});t.after(()=>a.close());const b=browser(a);
+ assert.equal((await b.call('/api/auth/register',{email:'coach@practice.example',password:pass,consent:true,reviewer:true})).status,400);
+ assert.equal((await b.call('/api/auth/register',{email:'real@gmail.com',password:pass,consent:true})).status,400);
+ const salt='studio-compatible-salt',hash=Buffer.from(await scrypt(pass,salt,64)).toString('hex');
+ await a.db.query("INSERT INTO users(id,email,role,password_salt,password_hash) VALUES('legacy','legacy@studio.example','coach',$1,$2)",[salt,hash]);
+ await a.db.query("INSERT INTO coaching_network.memberships(owner_id,lifetime_preserved) VALUES('legacy',true)");
+ const actor=await b.login('legacy@studio.example');assert.equal(actor.membership.lifetimePreserved,true);
+ const sid=b.getCookie().split('=')[1];assert.equal((await a.db.query('SELECT token_hash FROM sessions')).rows[0].token_hash,sha(sid));
+ assert.equal((await b.call('/api/me/profile',{profile:data('legacy','Legacy','Leadership'),revision:0},'PUT',{'X-CSRF-Token':'wrong'})).status,403);
+ assert.equal((await b.call('/api/auth/login',{email:'legacy@studio.example',password:pass},'POST',{Origin:'https://attacker.example'})).status,403);
+ assert.equal((await b.call('/api/auth/recover',{email:'legacy@studio.example'})).status,200);assert.equal(mails.length,1);
+ const reset={token:mails[0].token,password:'New-fictional-password-2026'};
+ assert.equal((await b.call('/api/auth/reset',reset)).status,200);assert.equal((await b.call('/api/me')).status,401,'reset revokes existing sessions');
+ assert.equal((await b.call('/api/auth/reset',reset)).status,400,'reset token cannot be reused');
+ assert.equal((await b.call('/api/auth/login',{email:'legacy@studio.example',password:pass})).status,401);
+ assert.equal((await b.call('/api/auth/login',{email:'legacy@studio.example',password:reset.password})).status,200);
+ const after=await b.call('/api/me');assert.equal(after.data.membership.lifetimePreserved,true);
+ await b.call('/api/auth/logout',{},'POST',{'X-CSRF-Token':after.data.csrf});assert.equal((await b.call('/api/me')).status,401);
+ await a.db.query("INSERT INTO users(id,email,role,password_salt,password_hash) VALUES('client','client@studio.example','client',$1,$2)",[salt,hash]);
+ const client=browser(a);await client.login('client@studio.example');assert.equal((await client.call('/api/me/profile')).status,403);
+ const admin=identity(a.db,{now:()=>1});await admin.recover({email:'legacy@studio.example'}).catch(()=>{});
+ const x=identity(a.db);for(let i=0;i<3;i++)await x.limit('test-limit',3);await assert.rejects(x.limit('test-limit',3),/Too many/);
+});
+test('unsafe content, public payload allowlist, self-review and slug uniqueness',async t=>{
+ const a=await start();t.after(()=>a.close());const b=browser(a),c=browser(a);
+ const first=await b.call('/api/auth/register',{email:'first@practice.example',password:pass,consent:true});await b.login('first@practice.example');await c.call('/api/auth/register',{email:'second@practice.example',password:pass,consent:true});await c.login('second@practice.example');
+ for(const p of [{...data('first','A','Leadership'),website:'javascript:alert(1)'},{...data('first','A','Leadership'),bio:'<script>alert(1)</script>'},{...data('first','A','Leadership'),social:'http://example.com'},{...data('first','A','Leadership'),name:'a'.repeat(101)}])assert.equal((await b.call('/api/me/profile',{profile:p,revision:0},'PUT')).status,400);
+ assert.equal((await b.call('/api/me/profile',{profile:data('first','A','Leadership'),revision:0},'PUT')).status,200);
+ assert.equal((await c.call('/api/me/profile',{profile:data('first','B','Leadership'),revision:0},'PUT')).status,409);
+ await a.db.query('UPDATE coaching_network.memberships SET reviewer=true WHERE owner_id=$1',[first.data.id]);await b.call('/api/me/submit',{revision:1});
+ assert.equal((await b.call('/api/admin/review',{owner:first.data.id,revision:1,action:'approve',note:''})).status,403);
+ assert.equal((await c.call('/api/admin/review',{owner:first.data.id,revision:1,action:'approve',note:''})).status,403);
+ const pub=await c.call('/api/directory');assert.equal(pub.data.profiles.length,0);
+ const large=await c.call('/api/auth/register',{email:'x'.repeat(21000)});assert.equal(large.status,413);
+});
