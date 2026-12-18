@@ -14,7 +14,7 @@
 
 26 Studio/account-security tests passed, zero failures/skips. Seven network tests passed. New coverage includes signed relay forgery/replay/quota rejection; both Studio and network registration verification; single-use verification; reset-driven session invalidation; legacy account access; all three invitation mail kinds; founder privilege refusal before verification and refusal for participant accounts; and explicit verified reviewer provisioning in isolated storage.
 
-No real client, advisor or founder privilege change has been performed by these tests. Live signed delivery and owner inbox receipt were verified on December 16. Founder enrollment is not yet verified.
+No real client, advisor or founder privilege change has been performed by these tests. Live signed delivery and owner inbox receipt were verified on December 16. On December 18 the founder reported successful sign-in to the professional dashboard. Email verification and reviewer provisioning remain separate and unverified.
 
 ## Separate Google Apps Script project
 
@@ -46,9 +46,17 @@ The working quiz and analytics projects are unchanged. The new project's manifes
 - A signed verification-format test reached the owner's inbox at 19:29 Jakarta (message 1a27ed3f7763b2a4), although its transport confirmation exceeded the original 15-second timeout. A second signed recovery-format test returned HTTP 200 / sent in 12,998 ms. Both use inert test tokens and do not activate or reset an account. Sender timeout is increased to 60 seconds; uncertain outcomes are still never claimed as delivered or retried automatically.
 - These are relay tests, not a verified founder enrollment or a complete live customer journey. Public onboarding remains closed.
 
+## December 18 founder checkpoint
+
+- Founder reported the professional dashboard, account email and Sign out button after resetting their own password and signing in. This is user-observed evidence; the agent did not handle the password or inspect the authenticated phone session.
+- The founder uses the existing iCloud professional account; the Gmail address owns infrastructure and mail sending. Do not substitute the infrastructure address for founder provisioning.
+- Explicit existing-account verification ran in deployment `dep-dcicrtbncjis73apsu5g`. It logged “Founder verification request processed; no privileges changed.” The outgoing verification message appears in the sender's Sent folder at 13:09:20 Jakarta on December 18 (message `1a287c4ee3e01eae`). Recipient inbox delivery and completion remain unconfirmed.
+- Ordinary startup was restored and became live in `dep-dcicsfa9lscs73daprd0`. No schema migration, password change or reviewer grant was performed in this operation.
+- Client requests now tolerate up to 75 seconds. Recovery links show the password-reset form first. Verification links show the confirmation form first, hide the populated token, and show Sign in after successful verification. Simulated 25-second request and form-visibility checks passed; seven network tests passed after the recovery fixes. The verification-only view passed a targeted behavior check, not a full live rendered authenticated test.
+
 ## Remaining blockers
 
-The founder's own secure account creation/verification, verified reviewer provisioning, and private rendered administrative checks require the owner's participation. Consenting-participant privacy validation, entitlements and Android checks remain prerequisites for public onboarding.
+Founder email verification, explicitly approved reviewer provisioning, and private rendered administrative checks require the owner's participation. Consenting-participant privacy validation, entitlements and Android checks remain prerequisites for public onboarding.
 
 ## References
 
