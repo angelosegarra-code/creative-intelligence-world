@@ -14,7 +14,7 @@
 
 26 Studio/account-security tests passed, zero failures/skips. Seven network tests passed. New coverage includes signed relay forgery/replay/quota rejection; both Studio and network registration verification; single-use verification; reset-driven session invalidation; legacy account access; all three invitation mail kinds; founder privilege refusal before verification and refusal for participant accounts; and explicit verified reviewer provisioning in isolated storage.
 
-No real client, advisor or founder privilege change has been performed by these tests. Live signed delivery and owner inbox receipt were verified on December 16. On December 18 the founder reported successful sign-in to the professional dashboard. Email verification and reviewer provisioning remain separate and unverified.
+No real client, advisor or founder privilege change has been performed by these tests. Live signed delivery and owner inbox receipt were verified on December 16. On December 18 the founder reported successful sign-in to the professional dashboard. Email verification and reviewer provisioning were subsequently confirmed by the guarded founder operation on December 18.
 
 ## Separate Google Apps Script project
 
@@ -50,13 +50,21 @@ The working quiz and analytics projects are unchanged. The new project's manifes
 
 - Founder reported the professional dashboard, account email and Sign out button after resetting their own password and signing in. This is user-observed evidence; the agent did not handle the password or inspect the authenticated phone session.
 - The founder uses the existing iCloud professional account; the Gmail address owns infrastructure and mail sending. Do not substitute the infrastructure address for founder provisioning.
-- Explicit existing-account verification ran in deployment `dep-dcicrtbncjis73apsu5g`. It logged “Founder verification request processed; no privileges changed.” The outgoing verification message appears in the sender's Sent folder at 13:09:20 Jakarta on December 18 (message `1a287c4ee3e01eae`). Recipient inbox delivery and completion remain unconfirmed.
+- Explicit existing-account verification ran in deployment `dep-dcicrtbncjis73apsu5g`. It logged “Founder verification request processed; no privileges changed.” The outgoing verification message appears in the sender's Sent folder at 13:09:20 Jakarta on December 18 (message `1a287c4ee3e01eae`). The founder subsequently showed the verification confirmation flow and a signed-in profile editor; the guarded provisioning operation below confirmed verified email in PostgreSQL.
 - Ordinary startup was restored and became live in `dep-dcicsfa9lscs73daprd0`. No schema migration, password change or reviewer grant was performed in this operation.
 - Client requests now tolerate up to 75 seconds. Recovery links show the password-reset form first. Verification links show the confirmation form first, hide the populated token, and show Sign in after successful verification. Simulated 25-second request and form-visibility checks passed; seven network tests passed after the recovery fixes. The verification-only view passed a targeted behavior check, not a full live rendered authenticated test.
 
+## December 18 founder administration and pilot preparation
+
+- After the founder's explicit instruction to proceed, deployment `dep-dcifkt4s728c73816pa0` ran the existing guarded operator command for the founder's iCloud professional account. At 16:19:08 Jakarta it logged “Verified founder reviewer access provisioned; no client permissions changed.” The command requires a verified coach identity and commits the reviewer grant and audit event together. No password, client permission or pricing was changed.
+- The one-time operation was removed immediately. Deployment `dep-dciflbek1f9s73armdfg` became Live with ordinary startup restored. No ongoing privileged startup command remains.
+- A fresh isolated simulation of the deployed integration code passed 26 ecosystem tests and seven network tests, with zero failures/skips. It included five fictional coaches, ten clients, account security, publication, directory filtering, account isolation and restart persistence. Mail in the simulation was captured in a test transport; this does not verify a real participant's inbox or consent.
+- Private pilot onboarding and privacy information now explain persistent storage, approved profile visibility, optional public contact fields, manual export/deletion requests, Render Oregon hosting, Google email, and separate Studio permissions. Fictional demo wording stays in demo mode. Eight network tests passed after this information change, including HTTP checks for mounted links and separation from demo content.
+- The first pilot is limited to five to ten consenting coaches. General onboarding stays closed; no new subscriptions or charges are activated. Use fictional clients until genuine participant consent and privacy validation have been completed. No invitation has been sent to another person as part of this setup.
+
 ## Remaining blockers
 
-Founder email verification, explicitly approved reviewer provisioning, and private rendered administrative checks require the owner's participation. Consenting-participant privacy validation, entitlements and Android checks remain prerequisites for public onboarding.
+The founder must confirm the rendered Administration page privately. Genuine coach consent, real participant privacy validation, retention/deletion operations, entitlements and Android checks remain launch checkpoints. Consenting-participant privacy validation, entitlements and Android checks remain prerequisites for public onboarding.
 
 ## References
 
