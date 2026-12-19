@@ -1,6 +1,6 @@
 (() => {
   const books = {
-    coaching: { title: "The Art of Coaching", format: "Free manual · 8 chapters", description: "How to Coach Yourself and Others", image: "/images/paintings/emergence-original.jpg", url: "/ideas/the-art-of-coaching.html" },
+    coaching: { title: "How to Become a Coach", format: "Free manual · 8 chapters", description: "How to Coach Yourself and Others", image: "/images/paintings/emergence-original.jpg", url: "/ideas/the-art-of-coaching.html" },
     intuition: { title: "The Intuition Barrier", format: "Free essay · 10-minute read", description: "Why We Struggle to Hear What We Already Know", image: "/images/paintings/seascape-with-rocky-shore.jpg", url: "/ideas/the-intuition-barrier.html" }
   };
   const id = name => document.getElementById(name);
