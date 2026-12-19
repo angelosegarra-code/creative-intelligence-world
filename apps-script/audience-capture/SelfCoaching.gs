@@ -14,6 +14,17 @@ function doPost(e) {
     })).setMimeType(ContentService.MimeType.JSON);
   }
 
+  if (data && data.source === "Reading Resource") {
+    let response;
+    try {
+      response = processReadingSubmission(data);
+    } catch (error) {
+      console.error("Reading submission failed: " + error.message);
+      response = {success: false, message: "We could not record your request. Please try again."};
+    }
+    return readingResponse(data.requestId, response);
+  }
+
   if (data.source !== "Self-Coaching Quiz") {
     return handleArchetypePost(e);
   }
@@ -189,4 +200,79 @@ function buildSelfCoachingReport(scores) {
     '<p><a href="' + link + '" style="color:#157f7a">Explore your next step</a></p>' +
     '<p>Creative Intelligence World<br><a href="https://creativeintelligence.world">creativeintelligence.world</a></p></div>';
   return {body: body, htmlBody: htmlBody};
+}
+
+function readingResponse(requestId, response) {
+  const message = {
+    type: "ci-reading-result",
+    requestId: /^[a-zA-Z0-9-]{20,64}$/.test(String(requestId || "")) ? requestId : "",
+    success: response.success === true,
+    message: response.message
+  };
+  const json = JSON.stringify(message).replace(/</g, "\\u003c");
+  return HtmlService.createHtmlOutput(
+    '<!doctype html><html><body><p>Return to the reading page.</p>' +
+    '<script>window.top.postMessage(' + json + ', "' + SELF_COACHING_ORIGIN + '");</script></body></html>'
+  ).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function processReadingSubmission(data) {
+  const sources = {coaching: "Reading — The Art of Coaching", intuition: "Reading — The Intuition Barrier"};
+  if (!Object.prototype.hasOwnProperty.call(sources, data.book)) {
+    return {success: false, message: "Please choose a reading again."};
+  }
+  const email = String(data.email || "").trim().toLowerCase();
+  const requestId = String(data.requestId || "");
+  const age = Date.now() - Number(data.startedAt);
+  if (data.website || !Number.isFinite(age) || age < 2500 || age > 7200000) {
+    return {success: false, message: "Please wait a moment and try again, or reload the page."};
+  }
+  if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email) || email.length > 254 ||
+      !/^[a-zA-Z0-9-]{20,64}$/.test(requestId) || typeof data.marketingConsent !== "boolean") {
+    return {success: false, message: "Please enter a valid email address and submit again."};
+  }
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) {
+    return {success: false, message: "Please try again in a moment."};
+  }
+  try {
+    const sheet = SpreadsheetApp.openById(SELF_COACHING_SHEET_ID).getSheetByName("Sheet1");
+    const headers = ["Self-awareness", "Self-trust", "Self-direction", "Future insights consent",
+      "Consent date", "Request ID", "Email status", "Last email attempt"];
+    const currentHeaders = sheet.getRange(1, 6, 1, headers.length).getValues()[0];
+    if (currentHeaders.some((value, index) => value && value !== headers[index])) {
+      throw new Error("Audience sheet columns F:M have unexpected headers.");
+    }
+    if (currentHeaders.some((value, index) => value !== headers[index])) {
+      sheet.getRange(1, 6, 1, headers.length).setValues([headers]);
+      sheet.getRange(1, 6, 1, headers.length).setFontWeight("bold").setWrap(true);
+    }
+    if (sheet.getLastRow() > 1) {
+      const match = sheet.getRange(2, 11, sheet.getLastRow() - 1, 1)
+        .createTextFinder(requestId).matchEntireCell(true).findNext();
+      if (match) {
+        const saved = sheet.getRange(match.getRow(), 1, 1, 13).getValues()[0];
+        return String(saved[0]).replace(/^'/, "") === email &&
+          saved[3] === sources[data.book] && saved[8] === data.marketingConsent
+          ? {success: true, message: "Your reading is ready."}
+          : {success: false, message: "Please reload and try again."};
+      }
+    }
+    const cache = CacheService.getScriptCache();
+    const hash = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, email + "|" + data.book + "|" + data.marketingConsent)
+      .map(value => ("0" + ((value + 256) % 256).toString(16)).slice(-2)).join("");
+    const key = "reading-" + hash;
+    // A repeat visit with the same preferences can proceed without another row.
+    if (cache.get(key)) return {success: true, message: "Your reading is ready."};
+    const now = new Date();
+    const safeEmail = /^[=+\-@]/.test(email) ? "'" + email : email;
+    sheet.appendRow([safeEmail, "", "", sources[data.book], now,
+      "", "", "", data.marketingConsent, data.marketingConsent ? now : "",
+      requestId, "Not requested", ""]);
+    SpreadsheetApp.flush();
+    cache.put(key, requestId, 600);
+    return {success: true, message: "Your reading is ready."};
+  } finally {
+    lock.releaseLock();
+  }
 }

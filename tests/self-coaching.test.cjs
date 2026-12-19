@@ -124,3 +124,35 @@ assert.ok(!ack.value.includes(data.email), "ack contains no email");
 assert.match(context.buildSelfCoachingReport([9, 0, 9]).body, /Write your preferred choice/);
 assert.match(context.buildSelfCoachingReport([9, 9, 0]).body, /10 minutes today/);
 console.log("Passed server scoring, personalization, consent, spam, retry, failure and archetype regression tests.");
+
+// Reading resources must never send a quiz result email or populate quiz scores.
+const reading = overrides => ({
+  source: "Reading Resource", book: "coaching", email: "reader@example.com",
+  requestId: crypto.randomUUID(), marketingConsent: false, startedAt: Date.now()-3500,
+  website: "", ...overrides
+});
+const readData = reading();
+const countBeforeRead = rows.length;
+const mailBeforeRead = sent.length;
+const readAck = context.doPost({parameter:{payload:JSON.stringify(readData)}});
+assert.match(readAck.value,/ci-reading-result/);
+assert.match(readAck.value,/"success":true/);
+assert.ok(!readAck.value.includes(readData.email));
+assert.equal(rows.length,countBeforeRead+1);
+assert.deepEqual(Array.from(rows.at(-1).slice(3,9)),["Reading — The Art of Coaching",rows.at(-1)[4],"","","",false]);
+assert.equal(rows.at(-1)[9],"");
+assert.equal(rows.at(-1)[11],"Not requested");
+assert.equal(context.processReadingSubmission(readData).success,true);
+assert.equal(context.processReadingSubmission(reading()).success,true);
+assert.equal(rows.length,countBeforeRead+1,"same reading does not duplicate row on retry");
+assert.equal(context.processReadingSubmission({...readData,book:"intuition"}).success,false);
+const intuition = reading({book:"intuition",marketingConsent:true});
+assert.equal(context.processReadingSubmission(intuition).success,true);
+assert.equal(rows.at(-1)[3],"Reading — The Intuition Barrier");
+assert.equal(rows.at(-1)[8],true);
+assert.equal(typeof rows.at(-1)[9].getTime,"function");
+for(const invalid of [{book:"unknown"},{book:"constructor"},{email:"bad"},{website:"spam"},{startedAt:Date.now()},{requestId:"bad"},{marketingConsent:"true"}]){
+  assert.equal(context.processReadingSubmission(reading(invalid)).success,false);
+}
+assert.equal(sent.length,mailBeforeRead,"reading must not send emails");
+console.log("Passed reading selection, consent, acknowledgment, retry, abuse and email isolation tests.");
