@@ -11,3 +11,20 @@
 
 
 .directory-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:30px 0}.directory-tools label{display:block;font-size:14px;font-weight:500}.directory-tools input,.directory-tools select{display:block;width:100%;min-height:49px;padding:11px 12px;margin-top:8px;background:white;border:1px solid #b8c0ba;border-radius:3px;color:var(--ink)}.directory-tools select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#555 50%),linear-gradient(135deg,#555 50%,transparent 50%);background-position:calc(100% - 18px) 22px,calc(100% - 13px) 22px;background-size:5px 5px;background-repeat:no-repeat;padding-right:30px}#coach-results{grid-template-columns:minmax(0,680px);margin-top:30px}#coach-results .resource img{height:auto;max-height:420px;object-fit:cover}#coach-results .resource .actions{margin-top:25px}@media(max-width:720px){.directory-tools{grid-template-columns:1fr 1fr;gap:16px}.directory-tools label:first-child{grid-column:1/-1}}@media(max-width:420px){.directory-tools{grid-template-columns:1fr}.directory-tools label:first-child{grid-column:auto}}
+
+/* Pricing visibility and compact offer summaries. */
+@media(min-width:1101px) and (max-width:1300px){.nav #main-nav{gap:13px}.nav #main-nav a{font-size:13px}}
+.prices-overview{padding-top:55px;padding-bottom:55px}
+.prices-overview .section-head{margin-bottom:24px}
+.prices-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.price-summary{display:flex;flex-direction:column;align-items:flex-start;gap:13px;padding:25px;background:white;border:1px solid var(--line);min-width:0}
+.price-summary h3{font-size:23px;letter-spacing:-.035em}
+.price-summary .summary-price{font:500 clamp(36px,4vw,53px)/1.08 Manrope,Arial,sans-serif;color:var(--ink);letter-spacing:-.06em;margin:0}
+.summary-price span{display:block;letter-spacing:0;font:400 14px/1.45 'DM Sans',Arial,sans-serif;color:var(--muted);margin-top:6px}
+.price-summary>p:not(.summary-price){font-size:16px;color:var(--muted);margin-bottom:8px}
+.price-summary>a{margin-top:auto;font-size:15px;font-weight:600;color:var(--blue)}
+.workshop-summary{border-top:4px solid var(--blue);padding-top:22px}
+.prices-actions{display:flex;align-items:center;gap:24px;flex-wrap:wrap;margin-top:24px}
+.prices-actions p{font-size:14px;color:var(--muted);max-width:600px}
+@media(max-width:900px){.prices-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.prices-grid{grid-template-columns:1fr}.price-summary{padding:21px}.workshop-summary{padding-top:18px}.prices-overview{padding-block:42px}.prices-actions{gap:16px}}
