@@ -1,0 +1,29 @@
+/* Specialty coaching pages: professional practice invitation and accessible reading. */
+.category-page .resource-hero h1{font-size:clamp(45px,5.05vw,69px);line-height:1.07;max-width:840px}
+.category-page .resource-hero .actions{margin-top:24px;gap:13px 19px}
+.category-page .resource-hero .category-join{background:transparent;color:#173e38;border-color:#799184}
+.category-page .resource-hero .category-join:hover{background:#e3eae0}
+.category-page .category-practice{background:#e7ece3;border-block:1px solid #d7dfd3;padding-block:clamp(34px,4.8vw,64px);color:#173e38}
+.category-page .category-practice-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:clamp(28px,6vw,75px);align-items:center}
+.category-page .category-practice .label{color:#506b59}
+.category-page .category-practice h2{font-size:clamp(31px,4vw,51px);line-height:1.12;margin:14px 0 18px}
+.category-page .category-practice .category-description{color:#3b554c;font-size:18px;max-width:680px}
+.category-page .category-practice .category-between{border-top:1px solid #b5c7b6;padding-top:18px;margin-top:22px;color:#3b554c;font-size:15px;max-width:650px}
+.category-page .category-practice .category-between strong{display:block;color:#173e38;font-size:17px;margin-bottom:7px}
+.category-page .category-practice .actions{margin-top:23px}
+.category-page .category-practice .button{background:#173e38;border-color:#173e38;color:white}
+.category-page .category-practice .button:hover{background:#285a4e}
+.category-page .category-practice .actions>a:not(.button){font-weight:600;font-size:15px}
+.category-page .category-practice .category-status{font-size:13px;color:#486255;margin-top:14px;max-width:650px}
+.category-page .category-example{max-width:370px;width:100%;justify-self:center;margin:0}
+.category-page .category-example a{display:block;padding:7px;background:#fdfbf6;border:1px solid #c8cabe;border-radius:4px;box-shadow:0 12px 32px #2442371a}
+.category-page .category-example img{width:100%;height:auto;border-radius:2px}
+.category-page .category-example figcaption{color:#4d6459;text-align:center;font-size:12px;margin-top:11px;line-height:1.5}
+.category-page .category-reading{padding-top:36px}
+.category-page .category-reading .reading{padding-block:0}
+.category-page .category-reading .reading>ul{margin:18px 0 24px;color:#3c5146}
+.category-page .category-support{border-top:1px solid var(--line);margin-top:32px;padding-top:8px}
+.category-page .category-support .actions{margin:14px 0 18px}
+.category-page .category-support .category-alt{font-size:14px;color:var(--muted);display:flex;gap:8px 16px;flex-wrap:wrap}
+.category-page .category-support .category-alt a{font-weight:500}
+@media(max-width:720px){.category-page .resource-hero h1{font-size:clamp(40px,10vw,53px)}.category-page .category-practice-grid{grid-template-columns:minmax(0,1fr);gap:27px}.category-page .category-practice .category-description{font-size:16px}.category-page .category-example{max-width:min(100%,370px)}.category-page .category-reading{padding-top:20px}}
