@@ -15,7 +15,7 @@ export function createOwnedReportService({pool,origin,method='curated',apiKey,mo
  }:null;
  const worker=createNotificationWorker({store,generate,notify,origin});
  let timer=null,stopping=false,running=null;
- return {store,method,ready:true,stripeWebhookHandler:stripeKey?createStripeWebhookHandler({store,secretKey:stripeKey,signingSecret:stripeWebhookSecret,allowedPaymentLinks:paymentLinks,live}):null,verifyReceipt:stripeKey?createStripeReceiptVerifier({secretKey:stripeKey,allowedPaymentLinks:paymentLinks,live,fetchImpl}):null,
+ return {store,method,ready:true,stripeWebhookHandler:stripeWebhookSecret?createStripeWebhookHandler({store,signingSecret:stripeWebhookSecret,allowedPaymentLinks:paymentLinks,live}):null,verifyReceipt:stripeKey?createStripeReceiptVerifier({secretKey:stripeKey,allowedPaymentLinks:paymentLinks,live,fetchImpl}):null,
   start(){if(timer)return;stopping=false;const tick=()=>{if(stopping||running)return;running=worker.tick().catch(()=>onWorkerError('report-worker-unavailable')).finally(()=>{running=null;});};timer=setInterval(tick,5000);timer.unref();tick();},
   async stop(){stopping=true;clearInterval(timer);timer=null;if(running)await running;},worker
  };

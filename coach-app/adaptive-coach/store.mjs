@@ -9,7 +9,7 @@ export async function installAdaptiveSchema(pool,{backupReference,testOnly=false
 }
 export function createAdaptiveStore(pool,{now=Date.now}={}){
  const rows=async(c,sql,args=[])=>(await c.query(sql,args)).rows;
- async function entitled(c,owner){return !!(await rows(c,'SELECT 1 FROM ci_reports.entitlements e JOIN public.users u ON u.id=e.owner_id WHERE e.owner_id=$1 AND u.role=\'client\'',[owner]))[0];}
+ async function entitled(c,owner){return !!(await rows(c,'SELECT 1 FROM ci_reports.entitlements WHERE owner_id=$1',[owner]))[0];}
  async function context(c,owner,goalId,question){
   const [goal]=await rows(c,`SELECT v.title,v.motivation,v.uncertainty,v.status FROM journey_goals g JOIN journey_goal_revisions v ON v.id=(SELECT id FROM journey_goal_revisions WHERE goal_id=g.id ORDER BY created_at DESC,id DESC LIMIT 1) WHERE g.id=$1 AND g.client_id=$2`,[goalId,owner]);
   if(!goal)throw new AdaptiveError('goal-unavailable',404);

@@ -12,6 +12,7 @@ import {createOwnedReportService} from './profile-reports/service.mjs';
 import {PROMPT_VERSION} from './profile-reports/model.mjs';
 import {ADAPTIVE_VERSION} from './adaptive-coach/model.mjs';
 import {createAdaptiveService} from './adaptive-coach/service.mjs';
+import {createIndividualHandler} from './individual/http.mjs';
 import {createAdaptiveHandler} from './adaptive-coach/http.mjs';
 
 export function networkStore(pool){
@@ -39,10 +40,12 @@ export async function createEcosystemServer({adapter,origin,publicAccess=false,p
  };
  const reportHandler=reportService?createReportHandler({...reportService,origin,adaptiveAvailable:!!adaptiveService,actor:resolveReportActor}):null;
  const adaptiveHandler=adaptiveService?createAdaptiveHandler({...adaptiveService,origin,actor:resolveReportActor}):null;
+ const individualHandler=reportService&&accountSecurity?createIndividualHandler({adapter,db,origin,accountSecurity,sendAccountMail,actor:resolveReportActor,reportStore:reportService.store,adaptiveAvailable:!!adaptiveService}):null;
  const attempts=new Map();
  const server=http.createServer(async(req,res)=>{try{
   const path=new URL(req.url,origin).pathname;
   if(reportService?.stripeWebhookHandler&&await reportService.stripeWebhookHandler(req,res))return;
+  if(individualHandler&&await individualHandler(req,res))return;
   if(reportHandler&&await reportHandler(req,res))return;
   if(adaptiveHandler&&await adaptiveHandler(req,res))return;
   if(path==='/health'){await pool.query('SELECT 1');return response(res,200,{ok:true,storage:'postgresql',identity:'shared'})}
@@ -87,6 +90,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  }
  let adaptiveService=null;
  if(process.env.CI_ADAPTIVE_ENABLED==='approved'){
+  if(process.env.CI_GEMINI_PAID_READY!=='yes')throw Error('Verify paid Gemini data handling before processing private customer records');
   if(process.env.CI_ADAPTIVE_SCHEMA_READY!=='yes'||process.env.CI_ADAPTIVE_PROMPT_APPROVED!==ADAPTIVE_VERSION)throw Error('Reviewed adaptive schema and prompt required');
   const table=await adapter.pool.query("SELECT to_regclass('ci_reports.adaptive_turns') AS turns");
   if(!table.rows[0].turns)throw Error('Reviewed adaptive migration is missing');

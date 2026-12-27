@@ -1,9 +1,8 @@
 import Stripe from 'stripe';
 import {ReportError} from './model.mjs';
 
-export function createStripeWebhookHandler({store,secretKey,signingSecret,allowedPaymentLinks=[],live=true}={}){
- if(!store||!secretKey||!signingSecret||!allowedPaymentLinks.length)throw Error('Stripe webhook configuration required');
- const stripeClient=new Stripe(secretKey,{maxNetworkRetries:1,timeout:15000});
+export function createStripeWebhookHandler({store,signingSecret,allowedPaymentLinks=[],live=true}={}){
+ if(!store||!signingSecret||!allowedPaymentLinks.length)throw Error('Stripe webhook configuration required');
  const reply=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body));};
  return async(req,res)=>{
   if(new URL(req.url,'https://ci.invalid').pathname!=='/api/profile-reports/stripe-webhook')return false;
@@ -14,7 +13,7 @@ export function createStripeWebhookHandler({store,secretKey,signingSecret,allowe
    if(Number(req.headers['content-length'])>262144){reply(res,413,{error:'event-too-large'});return true;}
    let size=0,parts=[];for await(const part of req){size+=part.length;if(size>262144){reply(res,413,{error:'event-too-large'});return true;}parts.push(part);}
    // Official SDK verifies the original bytes and timestamp before parsing.
-   event=stripeClient.webhooks.constructEvent(Buffer.concat(parts),req.headers['stripe-signature'],signingSecret,300);
+   event=Stripe.webhooks.constructEvent(Buffer.concat(parts),req.headers['stripe-signature'],signingSecret,300);
   }catch{reply(res,400,{error:'invalid-stripe-event'});return true;}
   // This service accepts events from its own account, never Connect accounts.
   if(event.account||event.livemode!==live||!['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type)){

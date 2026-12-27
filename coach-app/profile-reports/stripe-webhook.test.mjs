@@ -9,7 +9,7 @@ import {createOwnedReportService} from './service.mjs';
 test('signed Stripe payment notifications validate bytes and persist before acknowledgement',async()=>{
  const key='test-only-not-a-credential',secret='local-fictional-signing-secret',sdk=new Stripe(key);
  let saved=[],fail=false;
- const handler=createStripeWebhookHandler({store:{async recordPayment(receipt){if(fail)throw Error('db');saved.push(receipt);}},secretKey:key,signingSecret:secret,allowedPaymentLinks:['plink_approved']});
+ const handler=createStripeWebhookHandler({store:{async recordPayment(receipt){if(fail)throw Error('db');saved.push(receipt);}},signingSecret:secret,allowedPaymentLinks:['plink_approved']});
  const server=http.createServer(async(req,res)=>{if(!await handler(req,res)){res.writeHead(404);res.end();}});
  server.listen(0,'127.0.0.1');await once(server,'listening');const url=`http://127.0.0.1:${server.address().port}/api/profile-reports/stripe-webhook`;
  const session={object:'checkout.session',id:'cs_live_fictional123456789',livemode:true,status:'complete',payment_status:'paid',mode:'payment',payment_link:'plink_approved',customer_details:{email:'fictional@practice.example'}};
@@ -33,3 +33,5 @@ test('signed Stripe payment notifications validate bytes and persist before ackn
 test('Stripe receipt activation requires a configured signed webhook',()=>{
  assert.throws(()=>createOwnedReportService({pool:{},stripeKey:'local-test-only'}),/Signed Stripe webhook required/);
 });
+
+test('webhook-only payment activation needs no Stripe API credential',()=>{const service=createOwnedReportService({pool:{},origin:'https://ci.example',stripeWebhookSecret:'fictional-local-signature',paymentLinks:['plink_approved']});assert.equal(typeof service.stripeWebhookHandler,'function');assert.equal(service.verifyReceipt,null);});
