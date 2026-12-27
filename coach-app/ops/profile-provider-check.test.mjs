@@ -15,3 +15,14 @@ test('provider check requires opt-in, uses only fictional input, and sanitizes u
  assert.equal(checked.ok,true);assert.equal(checked.fictional,true);assert.equal(requests.length,2);
  const input=JSON.parse(requests[1].options.body);assert.match(input.contents[0].parts[0].text,/fictional participant/);assert.doesNotMatch(JSON.stringify(checked),/fictional-only/);
 });
+
+
+test('generation diagnostics expose bounded status codes without upstream messages or credentials',async()=>{
+ let calls=0;
+ const checked=await checkProfileProvider({mode:'fictional',apiKey:'fictional-only',model:'fictional-model',fetchImpl:async()=>{
+  if(++calls===1)return {ok:true,json:async()=>({supportedGenerationMethods:['generateContent']})};
+  return {ok:false,status:429,clone:()=>({json:async()=>({error:{status:'RESOURCE_EXHAUSTED',message:'private information fictional-only',details:[{'@type':'type.googleapis.com/google.rpc.QuotaFailure',violations:[{quotaMetric:'free_tier_requests'}]}]}})})};
+ }});
+ assert.deepEqual(checked,{ok:false,code:'provider-unavailable',httpStatus:429,providerStatus:'RESOURCE_EXHAUSTED',quotaLimited:true,freeTier:true});
+ assert.doesNotMatch(JSON.stringify(checked),/private|fictional-only/);
+});
