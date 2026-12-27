@@ -1,5 +1,10 @@
 # Current continuation preview — December 27, 2026
 
+Verified code commit: `d814ffca5bfed40e11ffd31cc1b9270a6ec24a47`. Development deployment: `dep-dcocabec6qcc73fogu90`. The deployed browser flow produced a ready report from an edited fictional painting goal without Gemini or email, displayed the continuation/review questions, and opened the existing live personal challenge page successfully. An expired report URL from the previous memory-only preview correctly returned unavailable; opening a fresh preview and submitting worked. No existing customer journey was submitted or modified during this check.
+
+Regression command includes `profile-reports/curated.test.mjs` in addition to the earlier suite: **51 tests passed, 0 failed, 0 skipped**. A new integration test verifies that the default curated service saves an owner-protected report in isolated PostgreSQL without provider credentials. The initial version of that new test mixed the test clock with wall time; the test job availability was corrected before the passing run. Deployed desktop browser interaction is verified; physical Android/iPhone testing and complete live purchase-to-report fulfillment remain unverified.
+
+
 The latest review version defaults to original, curated CI World guidance combined with the submitted answers. It does not require Gemini or Make. Gemini remains an explicitly selected, unactivated alternative (`CI_REPORT_METHOD=gemini`); it is not an automatic fallback. Prior Gemini diagnostic results below are historical and are no longer prerequisites for the curated path.
 
 The introduction and completed report explicitly describe the continuing cycle: understand, choose and try, return and review, then choose what comes next. Review questions compare the person's starting point, experiment and learning. The continuation link opens the existing `/personal-challenge.html` pathway on the main site, which proceeds to the existing `/personal-coach.html` experience. No responses or goals are transferred in URLs, and directory membership does not grant Studio permissions. Existing Studio, organizational journeys and Apps Script coaching are preserved. No built-in video-call or automated reminder feature is promised.
@@ -75,3 +80,4 @@ The founder authorized use of the existing Gemini key on the existing `ci-world-
 - Tests now pass 46/46, including bounded provider diagnostics and the Gemini 4 low-thinking request configuration. These tests do not replace the unsuccessful real provider check.
 
 Commercial activation remains blocked on reliable real generation, prompt/output review, isolated backup restoration, additive production migration, signed Render-to-relay delivery regression and registered/tested Stripe webhooks. The live Studio application, database schema and $19.95 checkout destination were not changed by these diagnostics.
+
