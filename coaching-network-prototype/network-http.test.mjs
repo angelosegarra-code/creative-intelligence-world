@@ -15,7 +15,7 @@ test('three independent HTTP practices, image approval, filters, restart durabil
  const directory=await mkdtemp(join(tmpdir(),'ci-network-'));let a=await start({directory});t.after(async()=>{if(a)await a.close();await rm(directory,{recursive:true,force:true})});
  const admin=browser(a),coaches=[];
  for(const [i,specialty] of ['Art & creativity','Leadership','Life transitions'].entries()){
-  const b=browser(a),email=`coach${i}@practice.example`;const r=await b.call('/api/auth/register',{email,password:pass,consent:true});assert.equal(r.status,201);const actor=await b.login(email);const p=data('practice-'+i,'Practice '+i,specialty);assert.equal((await b.call('/api/me/profile',{profile:p,revision:0},'PUT')).status,200);coaches.push({b,email,actor,p});
+  const b=browser(a),email=`coach${i}@practice.example`;const r=await b.call('/api/auth/register',{email,password:pass,consent:true});assert.equal(r.status,201);const actor=await b.login(email);const p={...data('practice-'+i,'Practice '+i,specialty),...(i===0?{bookingLink:'https://calendly.com/fictional-test/consultation',paymentLink:'https://buy.stripe.com/FICTITIOUS'}:{})};assert.equal((await b.call('/api/me/profile',{profile:p,revision:0},'PUT')).status,200);coaches.push({b,email,actor,p});
  }
  assert.equal((await browser(a).call('/api/directory')).data.profiles.length,0);
  assert.equal((await coaches[0].b.call('/api/admin/profiles')).status,403);
@@ -36,11 +36,11 @@ test('three independent HTTP practices, image approval, filters, restart durabil
  assert.equal((await browser(a).call('/api/directory')).data.profiles.length,3);
  for(const query of ['specialty=Leadership','location=Jakarta','language=Indonesian','approach=Reflective','q=Practice%201'])assert.ok((await browser(a).call('/api/directory?'+query)).data.profiles.length>0);
  assert.equal((await browser(a).call('/api/directory?language=Italian')).data.profiles.length,0);
- const pub=await browser(a).call('/coaches/practice-0');assert.equal(pub.status,200);assert.match(pub.data,/Sample publication/);assert.ok(!pub.data.includes(coaches[0].email));assert.ok(!pub.data.includes('password_hash'));
+ const pub=await browser(a).call('/coaches/practice-0');assert.equal(pub.status,200);assert.match(pub.data,/Sample publication/);assert.match(pub.data,/Book a session \(Calendly\)/);assert.match(pub.data,/Pay for a session \(Stripe\)/);assert.match(pub.data,/https:\/\/calendly\.com\/fictional-test\/consultation/);assert.match(pub.data,/https:\/\/buy\.stripe\.com\/FICTITIOUS/);assert.doesNotMatch((await browser(a).call('/coaches/practice-1')).data,/Pay for a session/);assert.ok(!pub.data.includes(coaches[0].email));assert.ok(!pub.data.includes('password_hash'));
  assert.equal((await browser(a).call('/photos/'+photoId)).status,200);
  const original=(await coaches[0].b.call('/api/me/profile')).data.profile;assert.equal(original.revision,2);
- await coaches[0].b.call('/api/me/profile',{profile:{...coaches[0].p,name:'Edited private draft'},revision:2},'PUT');
- assert.ok(!(await browser(a).call('/coaches/practice-0')).data.includes('Edited private draft'));
+ await coaches[0].b.call('/api/me/profile',{profile:{...coaches[0].p,name:'Edited private draft',bookingLink:'https://calendly.com/fictional-new/consultation',paymentLink:''},revision:2},'PUT');
+ assert.ok(!(await browser(a).call('/coaches/practice-0')).data.includes('Edited private draft'));assert.match((await browser(a).call('/coaches/practice-0')).data,/FICTITIOUS/);assert.doesNotMatch((await browser(a).call('/coaches/practice-0')).data,/fictional-new/);
  assert.equal((await admin.call('/api/admin/review',{owner:coaches[0].actor.id,revision:2,action:'approve'})).status,409);
  await coaches[0].b.call('/api/me/submit',{revision:3});await admin.call('/api/admin/review',{owner:coaches[0].actor.id,revision:3,action:'reject',note:'Please revise'});
  assert.equal((await coaches[0].b.call('/api/me/profile')).data.profile.review_note,'Please revise');
@@ -87,7 +87,7 @@ test('shared Studio credential/session contract, recovery single-use, expiry and
 test('unsafe content, public payload allowlist, self-review and slug uniqueness',async t=>{
  const a=await start();t.after(()=>a.close());const b=browser(a),c=browser(a);
  const first=await b.call('/api/auth/register',{email:'first@practice.example',password:pass,consent:true});await b.login('first@practice.example');await c.call('/api/auth/register',{email:'second@practice.example',password:pass,consent:true});await c.login('second@practice.example');
- for(const p of [{...data('first','A','Leadership'),website:'javascript:alert(1)'},{...data('first','A','Leadership'),bio:'<script>alert(1)</script>'},{...data('first','A','Leadership'),social:'http://example.com'},{...data('first','A','Leadership'),name:'a'.repeat(101)}])assert.equal((await b.call('/api/me/profile',{profile:p,revision:0},'PUT')).status,400);
+ for(const p of [{...data('first','A','Leadership'),website:'javascript:alert(1)'},{...data('first','A','Leadership'),bio:'<script>alert(1)</script>'},{...data('first','A','Leadership'),social:'http://example.com'},{...data('first','A','Leadership'),bookingLink:'https://calendly.com.attacker.example/foo'},{...data('first','A','Leadership'),paymentLink:'https://attacker.example/stripe'},{...data('first','A','Leadership'),paymentLink:'https://buy.stripe.com/abc?token=secret'},{...data('first','A','Leadership'),name:'a'.repeat(101)}])assert.equal((await b.call('/api/me/profile',{profile:p,revision:0},'PUT')).status,400);
  assert.equal((await b.call('/api/me/profile',{profile:data('first','A','Leadership'),revision:0},'PUT')).status,200);
  assert.equal((await c.call('/api/me/profile',{profile:data('first','B','Leadership'),revision:0},'PUT')).status,409);
  await a.db.query('UPDATE coaching_network.memberships SET reviewer=true WHERE owner_id=$1',[first.data.id]);await b.call('/api/me/submit',{revision:1});
