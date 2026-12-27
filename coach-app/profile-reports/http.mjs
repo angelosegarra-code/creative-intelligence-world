@@ -20,10 +20,10 @@ export function createReportHandler({store,actor,origin,verifyReceipt=null,ready
    if(req.method==='POST'&&req.headers.origin!==origin)throw new ReportError('open-this-page-directly',403);
    const owner=await actor(req);
    if(!owner||owner.verified!==true)throw new ReportError('verified-sign-in-required',401);
-   if(path==='/api/profile-reports/config'&&req.method==='GET'){send(res,200,{ready,preview,entitled:await store.entitled(owner.id),receiptEnabled:!!verifyReceipt});return true;}
+   if(path==='/api/profile-reports/config'&&req.method==='GET'){if(store.claimPayments&&owner.email)await store.claimPayments(owner.id,owner.email);send(res,200,{ready,preview,entitled:await store.entitled(owner.id),receiptEnabled:!!verifyReceipt});return true;}
    if(path==='/api/profile-reports/claim'&&req.method==='POST'){
     if(!ready||!verifyReceipt)throw new ReportError('receipt-claim-not-enabled',503);
-    const b=await input(req),receipt=await verifyReceipt(b.sessionId,owner.email);await store.grant(owner.id,receipt);send(res,200,{ok:true});return true;
+    const b=await input(req),receipt=await verifyReceipt(b.sessionId,owner.email);await store.recordPayment({receiptId:receipt.receiptId,email:owner.email,paymentLink:receipt.paymentLink});await store.claimPayments(owner.id,owner.email);send(res,200,{ok:true});return true;
    }
    if(path==='/api/profile-reports'&&req.method==='GET'){send(res,200,{reports:await store.list(owner.id)});return true;}
    if(path==='/api/profile-reports'&&req.method==='POST'){

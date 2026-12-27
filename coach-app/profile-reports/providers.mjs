@@ -29,7 +29,7 @@ export function createStripeReceiptVerifier({secretKey,allowedPaymentLinks=[],li
   try{response=await fetchImpl('https://api.stripe.com/v1/checkout/sessions/'+encodeURIComponent(sessionId),{headers:{Authorization:'Bearer '+secretKey},signal:AbortSignal.timeout(15000),redirect:'error'});if(!response.ok)throw Error();session=await response.json();}catch{throw new ReportError('receipt-verification-unavailable',503);}
   const email=String(session.customer_details?.email||session.customer_email||'').trim().toLowerCase();
   if(session.id!==sessionId||session.status!=='complete'||session.payment_status!=='paid'||session.mode!=='payment'||session.livemode!==live||!allowedPaymentLinks.includes(session.payment_link)||email!==verifiedEmail.trim().toLowerCase())throw new ReportError('receipt-not-eligible',403);
-  return {source:'stripe',receiptId:sessionId};
+  return {source:'stripe',receiptId:sessionId,paymentLink:session.payment_link};
  };
 }
 

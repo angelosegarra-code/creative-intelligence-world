@@ -19,6 +19,28 @@ export function createReportStore(pool,{now=Date.now}={}){
     await client.query('INSERT INTO ci_reports.entitlements(owner_id,source,receipt_id) VALUES($1,$2,$3) ON CONFLICT(owner_id) DO NOTHING',[owner,source,receiptId]);await client.query('COMMIT');
    }catch(e){await client.query('ROLLBACK');if(e.code==='23505')throw new ReportError('receipt-already-claimed',409);throw e;}finally{client.release();}
   },
+  async recordPayment({receiptId,email,paymentLink}){
+   if(!/^cs_(live|test)_[A-Za-z0-9]{10,200}$/.test(receiptId)||typeof email!=='string'||email.length>254||!email.includes('@')||!/^plink_[A-Za-z0-9]+$/.test(paymentLink))throw new ReportError('invalid-receipt');
+   const normalized=email.trim().toLowerCase();
+   const result=await query(`INSERT INTO ci_reports.paid_receipts(receipt_id,purchaser_email,payment_link) VALUES($1,$2,$3)
+    ON CONFLICT(receipt_id) DO UPDATE SET receipt_id=EXCLUDED.receipt_id
+    WHERE ci_reports.paid_receipts.purchaser_email=EXCLUDED.purchaser_email AND ci_reports.paid_receipts.payment_link=EXCLUDED.payment_link RETURNING receipt_id`,[receiptId,normalized,paymentLink]);
+   if(!result.rowCount)throw new ReportError('receipt-conflict',409);
+  },
+  // Called only with the signed-in actor's verified email, never a request-body email.
+  async claimPayments(owner,email){
+   const client=await pool.connect();try{await client.query('BEGIN');
+    const rows=(await client.query('SELECT receipt_id,owner_id FROM ci_reports.paid_receipts WHERE purchaser_email=$1 ORDER BY receipt_id FOR UPDATE',[email.trim().toLowerCase()])).rows;
+    for(const r of rows){
+     if(r.owner_id&&r.owner_id!==owner)throw new ReportError('receipt-already-claimed',409);
+     const prior=(await client.query('SELECT owner_id FROM ci_reports.entitlements WHERE receipt_id=$1',[r.receipt_id])).rows[0];
+     if(prior&&prior.owner_id!==owner)throw new ReportError('receipt-already-claimed',409);
+     await client.query('UPDATE ci_reports.paid_receipts SET owner_id=$1 WHERE receipt_id=$2',[owner,r.receipt_id]);
+     await client.query("INSERT INTO ci_reports.entitlements(owner_id,source,receipt_id) VALUES($1,'stripe',$2) ON CONFLICT(owner_id) DO NOTHING",[owner,r.receipt_id]);
+    }
+    await client.query('COMMIT');return rows.length;
+   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+  },
   async submit(owner,requestId,input){
    if(!isUuid(requestId))throw new ReportError('invalid-request-id');
    const answers=validateAnswers(input),inputHash=createHash('sha256').update(JSON.stringify(answers)).digest('hex');

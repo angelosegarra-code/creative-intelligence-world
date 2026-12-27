@@ -34,3 +34,13 @@ CREATE TABLE IF NOT EXISTS ci_reports.reports (
 CREATE INDEX IF NOT EXISTS ci_report_work ON ci_reports.reports(status,available_at);
 CREATE INDEX IF NOT EXISTS ci_report_mail ON ci_reports.reports(mail_status,mail_available_at);
 CREATE INDEX IF NOT EXISTS ci_report_owner ON ci_reports.reports(owner_id,created_at);
+
+-- Durable paid-receipt inbox, independent of checkout redirects and account creation.
+CREATE TABLE IF NOT EXISTS ci_reports.paid_receipts (
+ receipt_id TEXT PRIMARY KEY,
+ purchaser_email TEXT NOT NULL,
+ payment_link TEXT NOT NULL,
+ owner_id TEXT REFERENCES public.users(id),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS ci_paid_receipt_email ON ci_reports.paid_receipts(purchaser_email);

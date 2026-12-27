@@ -37,6 +37,7 @@ export async function createEcosystemServer({adapter,origin,publicAccess=false,p
  const attempts=new Map();
  const server=http.createServer(async(req,res)=>{try{
   const path=new URL(req.url,origin).pathname;
+  if(reportService?.stripeWebhookHandler&&await reportService.stripeWebhookHandler(req,res))return;
   if(reportHandler&&await reportHandler(req,res))return;
   if(path==='/health'){await pool.query('SELECT 1');return response(res,200,{ok:true,storage:'postgresql',identity:'shared'})}
   if((path==='/network'||path.startsWith('/network/'))&&process.env.RENDER&&!publicAccess&&!publicNetworkAccess&&(!staging||(!staging.hasSession(req)&&!staging.hasCredentials(req))))return studio.emit('request',req,res);
@@ -75,7 +76,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   if(process.env.CI_REPORTS_SCHEMA_READY!=='yes'||process.env.CI_REPORT_PROMPT_APPROVED!==PROMPT_VERSION)throw Error('Report schema and reviewed interpretation required before activation');
   const table=await adapter.pool.query("SELECT to_regclass('ci_reports.reports') AS reports,to_regclass('ci_reports.entitlements') AS entitlements");
   if(!table.rows[0].reports||!table.rows[0].entitlements)throw Error('Reviewed report migration is missing');
-  reportService=createOwnedReportService({pool:adapter.pool,origin:process.env.CI_ECOSYSTEM_ORIGIN,apiKey:process.env.GEMINI_API_KEY,model:process.env.CI_REPORT_MODEL,sendAccountMail:process.env.CI_REPORT_MAIL_READY==='yes'?sendAccountMail:null,stripeKey:process.env.CI_REPORT_STRIPE_KEY,paymentLinks:(process.env.CI_REPORT_PAYMENT_LINK_IDS||'').split(',').filter(Boolean),onWorkerError:code=>console.error(code)});
+  reportService=createOwnedReportService({pool:adapter.pool,origin:process.env.CI_ECOSYSTEM_ORIGIN,apiKey:process.env.GEMINI_API_KEY,model:process.env.CI_REPORT_MODEL,sendAccountMail:process.env.CI_REPORT_MAIL_READY==='yes'?sendAccountMail:null,stripeKey:process.env.CI_REPORT_STRIPE_KEY,stripeWebhookSecret:process.env.CI_REPORT_STRIPE_WEBHOOK_SECRET,paymentLinks:(process.env.CI_REPORT_PAYMENT_LINK_IDS||'').split(',').filter(Boolean),onWorkerError:code=>console.error(code)});
  }
  const server=await createEcosystemServer({adapter,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved',publicNetworkAccess:process.env.CI_NETWORK_PUBLIC==='approved',sendAccountMail,reportService});
  server.listen(Number(process.env.PORT||3100),'0.0.0.0',()=>console.log('CI World ecosystem ready'));
