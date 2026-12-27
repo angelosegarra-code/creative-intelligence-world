@@ -10,7 +10,8 @@ export function createIndividualHandler({adapter,db,origin,accountSecurity,sendA
  const audit=(a,event,kind,rid)=>adapter.run('INSERT INTO audit_events(id,actor_id,event_type,resource_type,resource_id) VALUES(?,?,?,?,?)',token(),a,event,kind,rid);
  const journey=createPostgresJourney({db:adapter,q:adapter.q,all:adapter.all,run:adapter.run,hex:token,active:async()=>false,audit,input,reply:send});
  return async(req,res)=>{
-  const path=new URL(req.url,origin).pathname;if(!path.startsWith('/individual/')&&!path.startsWith('/api/individual'))return false;
+  const path=new URL(req.url,origin).pathname;
+  if(path==='/individual'){if(req.method==='GET'){res.writeHead(303,{...headers,Location:'/individual/'});res.end();}else send(res,405,{error:'method-not-allowed'});return true;}if(!path.startsWith('/individual/')&&!path.startsWith('/api/individual'))return false;
   try{
    const assets={'/individual/':['index.html','text/html; charset=utf-8'],'/individual/client.js':['client.js','text/javascript; charset=utf-8'],'/individual/style.css':['style.css','text/css; charset=utf-8']};
    if(req.method==='GET'&&assets[path]){const [file,type]=assets[path];send(res,200,await readFile(new URL(file,import.meta.url),'utf8'),type);return true;}

@@ -29,7 +29,7 @@ export async function createEcosystemServer({adapter,origin,publicAccess=false,p
  if(sendAccountMail){const table=await pool.query("SELECT to_regclass('coaching_network.account_security') AS security");if(!table.rows[0]?.security)throw Error('Apply reviewed account security migration before enabling account mail');accountSecurity=createAccountSecurity({db,mail:sendAccountMail})}
  const studio=createPostgresServer(adapter,{publicAccess,accountSecurity,sendAccountMail});
  const staging=process.env.RENDER&&!publicAccess?stagingAccess(process.env.STAGING_ACCESS_USER,process.env.STAGING_ACCESS_PASSWORD):null;
- const network=await createApp({db,demo:false,seedData:false,origin,secure:new URL(origin).protocol==='https:',basePath:'/network',sharedStudioLogin:true,publicNetwork:publicNetworkAccess,mail:sendAccountMail?((to,token)=>sendAccountMail({to,kind:'recovery',token})):mail,accountSecurity});
+ const network=await createApp({db,demo:false,seedData:false,origin,secure:new URL(origin).protocol==='https:',basePath:'/network',sharedStudioLogin:true,publicNetwork:publicNetworkAccess,individualAvailable:!!reportService&&!!accountSecurity,mail:sendAccountMail?((to,token)=>sendAccountMail({to,kind:'recovery',token})):mail,accountSecurity});
  const response=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body))};
  // Opt-in only. No schema installation, payment activation or provider calls on boot.
  const resolveReportActor=async req=>{
@@ -73,7 +73,10 @@ export async function createEcosystemServer({adapter,origin,publicAccess=false,p
  server.requestTimeout=20000;server.headersTimeout=15000;
  if(reportService?.start)server.once('listening',()=>reportService.start());
  if(adaptiveService?.start)server.once('listening',()=>adaptiveService.start());
- server.on('close',()=>{studio.emit('close');if(reportService?.stop)void reportService.stop();if(adaptiveService?.stop)void adaptiveService.stop()});
+ let draining=null;
+ // Finish in-flight durable jobs before closing their database connections.
+ server.drain=()=>draining||(draining=(async()=>{await Promise.all([reportService?.stop?.(),adaptiveService?.stop?.()]);await adapter.close();})());
+ server.on('close',()=>{void server.drain().catch(()=>console.error('CI_ECOSYSTEM_SHUTDOWN_UNCONFIRMED'));});
  return server;
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
@@ -83,6 +86,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const adapter=createPostgresAdapter();
  let reportService=null;
  if(process.env.CI_REPORTS_ENABLED==='approved'){
+  if(process.env.CI_REPORT_METHOD==='gemini'&&process.env.CI_GEMINI_PAID_READY!=='yes')throw Error('Verify paid Gemini data handling before generating private customer reports');
   if(process.env.CI_REPORTS_SCHEMA_READY!=='yes'||process.env.CI_REPORT_PROMPT_APPROVED!==PROMPT_VERSION)throw Error('Report schema and reviewed interpretation required before activation');
   const table=await adapter.pool.query("SELECT to_regclass('ci_reports.reports') AS reports,to_regclass('ci_reports.entitlements') AS entitlements");
   if(!table.rows[0].reports||!table.rows[0].entitlements)throw Error('Reviewed report migration is missing');
@@ -98,6 +102,6 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  }
  const server=await createEcosystemServer({adapter,adaptiveService,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved',publicNetworkAccess:process.env.CI_NETWORK_PUBLIC==='approved',sendAccountMail,reportService});
  server.listen(Number(process.env.PORT||3100),'0.0.0.0',()=>console.log('CI World ecosystem ready'));
- process.on('SIGTERM',()=>server.close(()=>process.exit(0)));
+ process.on('SIGTERM',()=>server.close(async()=>{try{await server.drain();process.exit(0);}catch{process.exit(1);}}));
 }
 

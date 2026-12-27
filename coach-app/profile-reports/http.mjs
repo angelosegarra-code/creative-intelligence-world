@@ -12,6 +12,7 @@ export function createReportHandler({store,actor,origin,verifyReceipt=null,ready
  if(!store||!actor||!origin)throw Error('Explicit report store, identity resolver and origin required');
  return async(req,res)=>{
   const path=new URL(req.url,origin).pathname;
+  if(path==='/profile-reports'){if(req.method==='GET'){res.writeHead(303,{...headers,Location:'/profile-reports/'});res.end();}else send(res,405,{error:'method-not-allowed'});return true;}
   if(!path.startsWith('/profile-reports/')&&!path.startsWith('/api/profile-reports'))return false;
   try{
    const assets={'/profile-reports/':['index.html','text/html; charset=utf-8'],'/profile-reports/client.js':['client.js','text/javascript; charset=utf-8'],'/profile-reports/style.css':['style.css','text/css; charset=utf-8']};

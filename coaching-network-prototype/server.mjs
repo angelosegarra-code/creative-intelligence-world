@@ -12,7 +12,7 @@ import {publicInformation} from './public-information.mjs';
 import {createReportPreview} from '../coach-app/profile-reports/preview.mjs';
 import {createAdaptivePreview} from '../coach-app/adaptive-coach/preview.mjs';
 const root=new URL('./',import.meta.url);
-export async function createApp({db,demo=true,mail=null,origin,secure=false,seedData=true,basePath='',sharedStudioLogin=false,accountSecurity=null,publicNetwork=false}={}){
+export async function createApp({db,demo=true,mail=null,origin,secure=false,seedData=true,basePath='',sharedStudioLogin=false,accountSecurity=null,publicNetwork=false,individualAvailable=false}={}){
  if(publicNetwork&&(demo||!accountSecurity||!mail||!sharedStudioLogin))throw Error('Public registration requires verified production identity and recovery');
  if(seedData&&demo)await seed(db);
  const auth=identity(db,{demo,mail,accountSecurity,publicNetwork}),repo=profiles(db,{publicNetwork});
@@ -34,7 +34,7 @@ export async function createApp({db,demo=true,mail=null,origin,secure=false,seed
   if(req.headers['content-type']?.split(';')[0]!=='application/json')fail(415,'JSON required');
   if(!p.startsWith('/api/auth/')&&actor&&req.headers['x-csrf-token']!==auth.csrf(auth.sid(req)))fail(403,'Security token expired. Sign in again.');
  }
- if(m==='GET'&&p==='/api/config')return send(res,200,{demo,storage:db.embedded?'development-only':'isolated-postgres',recoveryAvailable:!!mail,subscriptionsActive:false,sharedStudioLoginActive:sharedStudioLogin,emailVerificationRequired:!!accountSecurity,publicNetwork,demoAccounts:demo?demoAccounts.map(a=>({email:a.email,name:a.name})):[]});
+ if(m==='GET'&&p==='/api/config')return send(res,200,{demo,storage:db.embedded?'development-only':'isolated-postgres',recoveryAvailable:!!mail,subscriptionsActive:false,sharedStudioLoginActive:sharedStudioLogin,emailVerificationRequired:!!accountSecurity,publicNetwork,individualAvailable,demoAccounts:demo?demoAccounts.map(a=>({email:a.email,name:a.name})):[]});
  if(p.startsWith('/api/auth/')&&m==='POST'){
   const b=await input(req,20000),peer=secure?(req.headers['x-forwarded-for']||req.socket.remoteAddress).split(',').at(-1).trim():req.socket.remoteAddress;
   if(p==='/api/auth/logout'){if(!actor||req.headers['x-csrf-token']!==auth.csrf(auth.sid(req)))fail(403,'Security token required');await auth.logout(req);return send(res,200,{ok:true},undefined,{'Set-Cookie':auth.cookie('',secure)})}
