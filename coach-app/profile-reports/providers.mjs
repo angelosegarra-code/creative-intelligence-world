@@ -8,7 +8,7 @@ export function createGeminiGenerator({apiKey,model,fetchImpl=fetch}={}){
   try{
    response=await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
     method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':apiKey},
-    body:JSON.stringify({systemInstruction:{parts:[{text:systemPrompt}]},contents:[{role:'user',parts:[{text:JSON.stringify({reflection:answers})}]}],generationConfig:{responseMimeType:'application/json',responseJsonSchema:resultSchema,maxOutputTokens:5000}}),signal:AbortSignal.timeout(90000),redirect:'error'
+    body:JSON.stringify({systemInstruction:{parts:[{text:systemPrompt}]},contents:[{role:'user',parts:[{text:JSON.stringify({reflection:answers})}]}],generationConfig:{responseMimeType:'application/json',responseJsonSchema:resultSchema,maxOutputTokens:5000,...(/^gemini-4-/.test(model)?{thinkingConfig:{thinkingLevel:'low'}}:{})}}),signal:AbortSignal.timeout(90000),redirect:'error'
    });
    if(!response.ok)throw Error('provider');
    body=await response.json();

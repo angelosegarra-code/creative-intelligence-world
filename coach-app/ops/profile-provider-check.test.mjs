@@ -26,3 +26,14 @@ test('generation diagnostics expose bounded status codes without upstream messag
  assert.deepEqual(checked,{ok:false,code:'provider-unavailable',httpStatus:429,providerStatus:'RESOURCE_EXHAUSTED',quotaLimited:true,freeTier:true});
  assert.doesNotMatch(JSON.stringify(checked),/private|fictional-only/);
 });
+
+
+test('Gemini 4 reflective reports use low thinking while retaining bounded structured output',async()=>{
+ let request;
+ const result=Object.fromEntries(['summary','creativePattern','strengths','growth','reflections','nextSteps'].map(k=>[k,'Fictional reflection with sufficient content to validate this structured report.']));
+ const checked=await checkProfileProvider({mode:'fictional',apiKey:'fictional-only',model:'gemini-4-hydrogen',fetchImpl:async(url,options)=>{
+  if(!options.body)return {ok:true,json:async()=>({supportedGenerationMethods:['generateContent']})};
+  request=JSON.parse(options.body);return {ok:true,json:async()=>({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(result)}]}}]})};
+ }});
+ assert.equal(checked.ok,true);assert.deepEqual(request.generationConfig.thinkingConfig,{thinkingLevel:'low'});assert.equal(request.generationConfig.maxOutputTokens,5000);assert.equal(request.generationConfig.responseMimeType,'application/json');
+});
