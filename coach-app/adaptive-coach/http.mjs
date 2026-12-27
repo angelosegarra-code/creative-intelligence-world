@@ -3,7 +3,7 @@ import {AdaptiveError} from './model.mjs';
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"};
 const send=(res,status,data,type='application/json; charset=utf-8')=>{res.writeHead(status,{...headers,'Content-Type':type});res.end(type.startsWith('application/json')?JSON.stringify(data):data);};
 export async function adaptiveInput(req){if(req.headers['content-type']?.split(';')[0]!=='application/json')throw new AdaptiveError('json-required',415);let size=0,parts=[];for await(const p of req){size+=p.length;if(size>5000)throw new AdaptiveError('request-too-large',413);parts.push(p);}try{return JSON.parse(Buffer.concat(parts).toString());}catch{throw new AdaptiveError('invalid-json');}}
-export function createAdaptiveHandler({origin,actor,store,ready=false,preview=false,model=null,scenarios=null}={}){
+export function createAdaptiveHandler({origin,actor,store,ready=false,preview=false,model=null,scenarios=null,recordedExamples=[]}={}){
  return async(req,res)=>{
   const path=new URL(req.url,origin).pathname;if(!path.startsWith('/adaptive-coach/')&&!path.startsWith('/api/adaptive-coach'))return false;
   try{
@@ -13,7 +13,7 @@ export function createAdaptiveHandler({origin,actor,store,ready=false,preview=fa
    if(req.method==='POST'&&req.headers.origin!==origin)throw new AdaptiveError('open-directly',403);
    const user=await actor(req);if(!user?.verified)throw new AdaptiveError('verified-sign-in-required',401);
    const entitled=await store.entitled(user.id);
-   if(req.method==='GET'&&path==='/api/adaptive-coach/config'){send(res,200,{ready,preview,model,entitled,goals:entitled?await store.goals(user.id):[],scenarios});return true;}
+   if(req.method==='GET'&&path==='/api/adaptive-coach/config'){send(res,200,{ready,preview,model,entitled,goals:entitled?await store.goals(user.id):[],scenarios,recorded:recordedExamples.length>0,recordedExamples});return true;}
    if(!entitled)throw new AdaptiveError('membership-required',403);
    if(req.method==='GET'&&path==='/api/adaptive-coach'){send(res,200,{turns:await store.list(user.id)});return true;}
    if(req.method==='POST'&&path==='/api/adaptive-coach'){

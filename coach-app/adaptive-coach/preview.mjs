@@ -3,6 +3,7 @@ import {createAdaptiveHandler} from './http.mjs';
 import {createAdaptiveService} from './service.mjs';
 import {AdaptiveError,coachingContext} from './model.mjs';
 import {scenarios} from './fixtures.mjs';
+import {recordedGuidance} from './recordings.mjs';
 // Fictional cases only; no user free text is sent to Gemini. A hard process-wide
 // budget and one worker bound this temporary provider review to twelve calls.
 export function createAdaptivePreview({origin,secure=false,apiKey,model,generateService=createAdaptiveService}={}){
@@ -25,7 +26,7 @@ export function createAdaptivePreview({origin,secure=false,apiKey,model,generate
   fail:async job=>{job.status='needs-attention';}
  };
  const service=apiKey&&model?generateService({apiKey,model,store}):null;
- const handle=createAdaptiveHandler({origin,store,ready:!!service,preview:true,model:service?.model,scenarios:Object.fromEntries(Object.entries(scenarios).map(([id,s])=>[id,{description:s.description}])),actor:async req=>({id:req.adaptivePreviewId,verified:true})});
+ const handle=createAdaptiveHandler({origin,store,ready:!!service,preview:true,model:service?.model,recordedExamples:service?[]:recordedGuidance,scenarios:Object.fromEntries(Object.entries(scenarios).map(([id,s])=>[id,{description:s.description}])),actor:async req=>({id:req.adaptivePreviewId,verified:true})});
  return {start:()=>service?.start(),stop:()=>service?.stop(),async handle(req,res){
   const path=new URL(req.url,origin).pathname;if(!path.startsWith('/adaptive-coach/')&&!path.startsWith('/api/adaptive-coach'))return false;
   const now=Date.now();for(const [id,s] of sessions)if(s.expires<now)sessions.delete(id);

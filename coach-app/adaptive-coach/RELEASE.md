@@ -15,3 +15,11 @@ The separate development service exposes `/adaptive-coach/` with three fixed fic
 Current regression: 63 tests passed, including existing report, Stripe, account-mail and organization checks plus adaptive context/privacy, structured Gemini request construction, existing journey snapshot changes, prior guidance, concurrent submission/worker isolation, failure handling, restart persistence, stale lease rejection, explicit consent and preview input restriction. These use a stubbed provider; real Gemini behavior must be verified separately. Physical phone testing and real commercial fulfillment are not covered by these tests.
 
 Official sources checked: https://aistudio.google.com/docs/models/gemini-helium ; https://aistudio.google.com/docs/structured-output ; https://aistudio.google.com/api-reference/interactions-api/create-interaction ; https://aistudio.google.com/docs/thinking . These were checked for current REST fields rather than assuming the earlier model configuration still applies.
+
+## Real provider checkpoint
+
+Development deployment `dep-dcogdprtqb8s73fo85gg` of code `7fcf5e00c459bd821c26c4c67b05486aa70dbc56` reached live on December 27 at 19:39:45 Jakarta. Temporary preview flags and the existing key were saved on the existing development service only; no production migration or checkout change occurred.
+
+A real `gemini-helium` response for the initial fictional painting goal was observed in the browser. It explicitly noted no prior experiments and proposed setting out supplies as an optional starting experiment. The obstacle and changed-goal requests failed to complete within the 60-second request bound, showing needs-attention without invented replacement guidance. Sanitized application failure logs were observed at 12:43:10Z and 12:45:20Z. This proves the provider can respond, not reliable adaptive operation. No customer data was submitted.
+
+A single bounded model comparison is being prepared using documented `gemini-3.5-flash-lite` on the same existing project; billing settings and services remain unchanged. Temporary credentials will be removed after checking. A recorded-examples mode preserves actual fictional model output for review while live preview access is disabled; it is clearly labeled and rejects new generation requests.
