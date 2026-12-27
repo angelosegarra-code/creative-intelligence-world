@@ -7,12 +7,15 @@ import {createPostgresServer,stagingAccess} from './postgres-server.mjs';
 import {createApp} from '../coaching-network-prototype/server.mjs';
 import {createAccountMailer} from './account-mail.mjs';
 import {createAccountSecurity} from './account-security.mjs';
+import {createReportHandler} from './profile-reports/http.mjs';
+import {createOwnedReportService} from './profile-reports/service.mjs';
+import {PROMPT_VERSION} from './profile-reports/model.mjs';
 
 export function networkStore(pool){
  return {embedded:false,query:(sql,args=[])=>pool.query(sql,args),async transaction(work){const client=await pool.connect();try{await client.query('BEGIN');const value=await work({query:(sql,args=[])=>client.query(sql,args)});await client.query('COMMIT');return value}catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}}};
 }
 const digest=s=>createHash('sha256').update(s).digest('hex');
-export async function createEcosystemServer({adapter,origin,publicAccess=false,publicNetworkAccess=false,mail=null,sendAccountMail=null}={}){
+export async function createEcosystemServer({adapter,origin,publicAccess=false,publicNetworkAccess=false,mail=null,sendAccountMail=null,reportService=null}={}){
  if(!adapter||!origin)throw Error('Database adapter and explicit origin required');
  if(publicNetworkAccess&&(!sendAccountMail||publicAccess))throw Error('Public coach registration requires verified account email and a separate protected Studio');
  const pool=adapter.pool,db=networkStore(pool);
@@ -24,9 +27,17 @@ export async function createEcosystemServer({adapter,origin,publicAccess=false,p
  const staging=process.env.RENDER&&!publicAccess?stagingAccess(process.env.STAGING_ACCESS_USER,process.env.STAGING_ACCESS_PASSWORD):null;
  const network=await createApp({db,demo:false,seedData:false,origin,secure:new URL(origin).protocol==='https:',basePath:'/network',sharedStudioLogin:true,publicNetwork:publicNetworkAccess,mail:sendAccountMail?((to,token)=>sendAccountMail({to,kind:'recovery',token})):mail,accountSecurity});
  const response=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body))};
+ // Opt-in only. No schema installation, payment activation or provider calls on boot.
+ const reportHandler=reportService?createReportHandler({...reportService,origin,actor:async req=>{
+  const sid=(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('ci_coach_sid='))?.slice(13);
+  if(!sid)return null;
+  const row=(await pool.query(`SELECT u.id,u.email,a.verified_at FROM sessions s JOIN users u ON u.id=s.user_id JOIN coaching_network.account_security a ON a.owner_id=u.id WHERE s.token_hash=$1 AND s.expires_at>$2`,[digest(sid),Date.now()])).rows[0];
+  return row?{id:row.id,email:row.email,verified:!!row.verified_at}:null;
+ }}):null;
  const attempts=new Map();
  const server=http.createServer(async(req,res)=>{try{
   const path=new URL(req.url,origin).pathname;
+  if(reportHandler&&await reportHandler(req,res))return;
   if(path==='/health'){await pool.query('SELECT 1');return response(res,200,{ok:true,storage:'postgresql',identity:'shared'})}
   if((path==='/network'||path.startsWith('/network/'))&&process.env.RENDER&&!publicAccess&&!publicNetworkAccess&&(!staging||(!staging.hasSession(req)&&!staging.hasCredentials(req))))return studio.emit('request',req,res);
   if(path==='/network'){res.writeHead(303,{Location:'/network/','Cache-Control':'no-store'});return res.end()}
@@ -50,7 +61,8 @@ export async function createEcosystemServer({adapter,origin,publicAccess=false,p
   return studio.emit('request',req,res);
  }catch{response(res,503,{error:'The workspace is temporarily unavailable. Please try again.'})}});
  server.requestTimeout=20000;server.headersTimeout=15000;
- server.on('close',()=>{studio.emit('close')});
+ if(reportService?.start)server.once('listening',()=>reportService.start());
+ server.on('close',()=>{studio.emit('close');if(reportService?.stop)void reportService.stop()});
  return server;
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
@@ -58,7 +70,15 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const sendAccountMail=createAccountMailer();
  if(process.env.CI_ECOSYSTEM_PUBLIC==='approved'&&!sendAccountMail)throw Error('Configure verified account email before public onboarding');
  const adapter=createPostgresAdapter();
- const server=await createEcosystemServer({adapter,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved',publicNetworkAccess:process.env.CI_NETWORK_PUBLIC==='approved',sendAccountMail});
+ let reportService=null;
+ if(process.env.CI_REPORTS_ENABLED==='approved'){
+  if(process.env.CI_REPORTS_SCHEMA_READY!=='yes'||process.env.CI_REPORT_PROMPT_APPROVED!==PROMPT_VERSION)throw Error('Report schema and reviewed interpretation required before activation');
+  const table=await adapter.pool.query("SELECT to_regclass('ci_reports.reports') AS reports,to_regclass('ci_reports.entitlements') AS entitlements");
+  if(!table.rows[0].reports||!table.rows[0].entitlements)throw Error('Reviewed report migration is missing');
+  reportService=createOwnedReportService({pool:adapter.pool,origin:process.env.CI_ECOSYSTEM_ORIGIN,apiKey:process.env.GEMINI_API_KEY,model:process.env.CI_REPORT_MODEL,sendAccountMail:process.env.CI_REPORT_MAIL_READY==='yes'?sendAccountMail:null,stripeKey:process.env.CI_REPORT_STRIPE_KEY,paymentLinks:(process.env.CI_REPORT_PAYMENT_LINK_IDS||'').split(',').filter(Boolean),onWorkerError:code=>console.error(code)});
+ }
+ const server=await createEcosystemServer({adapter,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved',publicNetworkAccess:process.env.CI_NETWORK_PUBLIC==='approved',sendAccountMail,reportService});
  server.listen(Number(process.env.PORT||3100),'0.0.0.0',()=>console.log('CI World ecosystem ready'));
  process.on('SIGTERM',()=>server.close(()=>process.exit(0)));
 }
+

@@ -22,10 +22,13 @@ function ciTemplate_(b) {
   recovery:['Reset your Creative Intelligence World password','/network/reset','token','You requested a password reset. This link expires in 30 minutes and can be used once. Resetting signs out existing sessions.'],
   'coach-invite':['Your Creative Intelligence coaching invitation','/','coachInvite','A coach has invited you to connect in Coach Studio. Sign in or create your own participant account, then review and accept this invitation. It expires in 24 hours.'],
   'advisor-invite':['Your CI World advisor invitation','/','advisorInvite','You have been invited to join an institutional workspace as an advisor. Sign in with this email, then review and accept. This invitation expires in 24 hours.'],
-  'participant-invite':['Your CI World learning invitation','/','participantInvite','You have been invited to a learning workspace. Sign in with this email, then review and accept. Your consent is required; you can revoke participation. This invitation expires in 24 hours.']
+  'participant-invite':['Your CI World learning invitation','/','participantInvite','You have been invited to a learning workspace. Sign in with this email, then review and accept. Your consent is required; you can revoke participation. This invitation expires in 24 hours.'],
+  'report-ready':['Your Creative Intelligence Profile is ready','/profile-reports/','report','Your profile is saved in your CI World account. Sign in with this email to read it. You can return to it even if email delivery is interrupted.']
  };
  if(!Object.prototype.hasOwnProperty.call(definitions,b.kind))throw Error('Invalid kind');var d=definitions[b.kind];
- return {subject:d[0],body:'Creative Intelligence World\nOne step at a time.\n\n'+d[3]+'\n\n'+CI_STUDIO_ORIGIN+d[1]+'#'+d[2]+'='+b.token+'\n\nIf you did not expect this email, you can ignore it. Do not share this link.\n\nCI World will never ask for your password by email.'};
+ var token=b.token;
+ if(b.kind==='report-ready'){if(!/^[a-f0-9]{32}0{16}$/.test(token))throw Error('Invalid report');var id=token.slice(0,32);token=[id.slice(0,8),id.slice(8,12),id.slice(12,16),id.slice(16,20),id.slice(20)].join('-');}
+ return {subject:d[0],body:'Creative Intelligence World\nOne step at a time.\n\n'+d[3]+'\n\n'+CI_STUDIO_ORIGIN+d[1]+'#'+d[2]+'='+token+'\n\nIf you did not expect this email, you can ignore it. Do not share this link.\n\nCI World will never ask for your password by email.'};
 }
 function doPost(e) {
  var lock=null,locked=false;
@@ -50,3 +53,4 @@ function doPost(e) {
  finally { if(locked)lock.releaseLock(); }
 }
 function authorizeAccountMail() { return MailApp.getRemainingDailyQuota(); }
+
