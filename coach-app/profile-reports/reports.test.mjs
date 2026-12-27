@@ -97,5 +97,13 @@ test('owned PostgreSQL report workflow',{timeout:120000},async t=>{
    const origin='http://127.0.0.1:55452',preview=createReportPreview({origin});server=http.createServer(async(req,res)=>{await preview(req,res);});server.listen(55452,'127.0.0.1');await once(server,'listening');
    let r=await fetch(origin+'/api/profile-reports/config'),cookie=r.headers.get('set-cookie').split(';')[0];assert.equal((await r.json()).preview,true);r=await fetch(origin+'/api/profile-reports',{method:'POST',headers:{Cookie:cookie,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({requestId:randomUUID(),answers:sampleAnswers,consent:true})});assert.equal(r.status,202);const report=await r.json();r=await fetch(origin+'/api/profile-reports/'+report.id);assert.equal(r.status,404);r=await fetch(origin+'/api/profile-reports/'+report.id,{headers:{Cookie:cookie}});assert.equal(r.status,200);await new Promise(resolve=>server.close(resolve));server=null;
   });
+  await t.test('curated generation saves an owned report without Gemini or email configuration',async()=>{
+   const id=await member(),saved=await store.submit(id,randomUUID(),sampleAnswers);
+   await pool.query("UPDATE ci_reports.reports SET created_at=to_timestamp(0),available_at=0 WHERE id=$1",[saved.id]);
+   const service=createOwnedReportService({pool,origin:'https://ci.example',fetchImpl:async()=>{throw Error('External provider must not be called');}});
+   assert.equal((await service.worker.tick()).generated,true);
+   const report=await store.get(id,saved.id);assert.equal(report.status,'ready');assert.equal(report.model,'ci-world-curated-reflection-v1');assert.ok(report.result.summary.includes(sampleAnswers.goal));assert.equal(report.mailStatus,'queued');
+   assert.equal(await store.get(await member(),saved.id),null);await service.stop();
+  });
  }finally{if(server)await new Promise(resolve=>server.close(resolve));if(pool)await closePool();await database.stop();await rm(directory,{recursive:true,force:true});}
 });

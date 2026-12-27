@@ -1,10 +1,12 @@
 import {createStripeWebhookHandler} from './stripe-webhook.mjs';
 import {createReportStore} from './store.mjs';
 import {createGeminiGenerator,createStripeReceiptVerifier,createNotificationWorker} from './providers.mjs';
-export function createOwnedReportService({pool,origin,apiKey,model,sendAccountMail=null,stripeKey=null,stripeWebhookSecret=null,paymentLinks=[],live=true,onWorkerError=()=>{},fetchImpl=fetch}={}){
+import {generateCuratedReport} from './curated.mjs';
+export function createOwnedReportService({pool,origin,method='curated',apiKey,model,sendAccountMail=null,stripeKey=null,stripeWebhookSecret=null,paymentLinks=[],live=true,onWorkerError=()=>{},fetchImpl=fetch}={}){
  if(stripeKey&&!stripeWebhookSecret)throw Error('Signed Stripe webhook required before payment activation');
  const store=createReportStore(pool);
- const generate=createGeminiGenerator({apiKey,model,fetchImpl});
+ if(!['curated','gemini'].includes(method))throw Error('Unknown report method');
+ const generate=method==='curated'?generateCuratedReport:createGeminiGenerator({apiKey,model,fetchImpl});
  const notify=sendAccountMail?async({to,reportUrl,idempotencyKey})=>{
   const url=new URL(reportUrl),id=new URLSearchParams(url.hash.slice(1)).get('report');
   if(url.origin!==new URL(origin).origin||url.pathname!=='/profile-reports/'||!id||idempotencyKey!=='ci-report-'+id)throw Error('Invalid report notification');
@@ -13,7 +15,7 @@ export function createOwnedReportService({pool,origin,apiKey,model,sendAccountMa
  }:null;
  const worker=createNotificationWorker({store,generate,notify,origin});
  let timer=null,stopping=false,running=null;
- return {store,ready:true,stripeWebhookHandler:stripeKey?createStripeWebhookHandler({store,secretKey:stripeKey,signingSecret:stripeWebhookSecret,allowedPaymentLinks:paymentLinks,live}):null,verifyReceipt:stripeKey?createStripeReceiptVerifier({secretKey:stripeKey,allowedPaymentLinks:paymentLinks,live,fetchImpl}):null,
+ return {store,method,ready:true,stripeWebhookHandler:stripeKey?createStripeWebhookHandler({store,secretKey:stripeKey,signingSecret:stripeWebhookSecret,allowedPaymentLinks:paymentLinks,live}):null,verifyReceipt:stripeKey?createStripeReceiptVerifier({secretKey:stripeKey,allowedPaymentLinks:paymentLinks,live,fetchImpl}):null,
   start(){if(timer)return;stopping=false;const tick=()=>{if(stopping||running)return;running=worker.tick().catch(()=>onWorkerError('report-worker-unavailable')).finally(()=>{running=null;});};timer=setInterval(tick,5000);timer.unref();tick();},
   async stop(){stopping=true;clearInterval(timer);timer=null;if(running)await running;},worker
  };

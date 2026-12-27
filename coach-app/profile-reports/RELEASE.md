@@ -1,3 +1,13 @@
+# Current continuation preview — December 27, 2026
+
+The latest review version defaults to original, curated CI World guidance combined with the submitted answers. It does not require Gemini or Make. Gemini remains an explicitly selected, unactivated alternative (`CI_REPORT_METHOD=gemini`); it is not an automatic fallback. Prior Gemini diagnostic results below are historical and are no longer prerequisites for the curated path.
+
+The introduction and completed report explicitly describe the continuing cycle: understand, choose and try, return and review, then choose what comes next. Review questions compare the person's starting point, experiment and learning. The continuation link opens the existing `/personal-challenge.html` pathway on the main site, which proceeds to the existing `/personal-coach.html` experience. No responses or goals are transferred in URLs, and directory membership does not grant Studio permissions. Existing Studio, organizational journeys and Apps Script coaching are preserved. No built-in video-call or automated reminder feature is promised.
+
+The development preview now generates from edited fictional responses rather than serving a constant example. It uses bounded visitor-local server memory, no production database, no AI provider and no email. Reports expire after two hours or service restart. The existing pathway opens in a separate tab and does not import the preview report or create a live account. Continuation wording is reviewable in this preview; it has not replaced production checkout or fulfillment.
+
+Production activation still requires backup restoration verification, additive schema review/migration, lifetime entitlement reconciliation, signed email delivery checks, Stripe webhook/receipt tests and founder output review. No production schema, checkout redirect or paid plan is changed. The new activation version is `CI_REPORT_PROMPT_APPROVED=ci-curated-continuation-v2-review` and default method `CI_REPORT_METHOD=curated`; no Gemini key/model is needed for this method. Old activation examples below describe the earlier Gemini implementation and must not be copied for the curated release.
+
 # Owned Creative Intelligence Profile delivery — development release
 
 This branch adds a separate replacement for the paid individual assessment flow. It does not change any price, Stripe link, production database, existing lifetime membership, existing quiz, or deployed Google Apps Script project. Make and Tally have not been disabled.

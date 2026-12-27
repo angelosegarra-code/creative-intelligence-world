@@ -1,4 +1,4 @@
-export const PROMPT_VERSION='ci-reflective-profile-v1-review';
+export const PROMPT_VERSION='ci-curated-continuation-v2-review';
 export class ReportError extends Error {
  constructor(code,status=400){super(code);this.code=code;this.status=status;}
 }
