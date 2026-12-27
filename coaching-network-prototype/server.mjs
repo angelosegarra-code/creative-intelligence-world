@@ -10,18 +10,21 @@ import {profilePage} from './views.mjs';
 import {pilotInformation} from './pilot-information.mjs';
 import {publicInformation} from './public-information.mjs';
 import {createReportPreview} from '../coach-app/profile-reports/preview.mjs';
+import {createAdaptivePreview} from '../coach-app/adaptive-coach/preview.mjs';
 const root=new URL('./',import.meta.url);
 export async function createApp({db,demo=true,mail=null,origin,secure=false,seedData=true,basePath='',sharedStudioLogin=false,accountSecurity=null,publicNetwork=false}={}){
  if(publicNetwork&&(demo||!accountSecurity||!mail||!sharedStudioLogin))throw Error('Public registration requires verified production identity and recovery');
  if(seedData&&demo)await seed(db);
  const auth=identity(db,{demo,mail,accountSecurity,publicNetwork}),repo=profiles(db,{publicNetwork});
  // Fictional review route only; the production shared service uses authenticated PostgreSQL reports.
+ const adaptivePreview=demo?createAdaptivePreview({origin:origin||(secure?'https://ci-world-coaching-network-dev.onrender.com':'http://localhost:3030'),secure,apiKey:process.env.CI_ADAPTIVE_PREVIEW==='fictional'?process.env.GEMINI_API_KEY:undefined,model:process.env.CI_ADAPTIVE_MODEL}):null;
  const reportPreview=demo?createReportPreview({origin:origin||(secure?'https://ci-world-coaching-network-dev.onrender.com':'http://localhost:3030'),secure}):null;
  const send=(res,status,data,type='application/json; charset=utf-8',extra={})=>{if((type.startsWith('text/html')||type.startsWith('text/javascript'))&&Buffer.isBuffer(data))data=data.toString('utf8');if(!demo&&typeof data==='string'&&type.startsWith('text/html'))data=data.replace(/(<section[^>]+id="demo-accounts"[^>]*>)[\s\S]*?<\/section>/,'$1<div id="demo-list"></div></section>').replaceAll('Create a test account','Create a professional account').replaceAll('create a test account','create a professional account').replaceAll('I understand this is a fictional-data preview and have read the','I have read the').replaceAll('Coaching Network · Development preview','Coaching Network').replaceAll('CI World Development','Creative Intelligence World').replaceAll('One identity architecture using Coach Studio’s account contract. The hosted development preview is isolated; your existing Studio password is not used here.','Use one professional account for your directory page and eligible Coach Studio access. Existing Studio credentials work on this shared service.').replaceAll('your-name@practice.example','your-name@practice.com');if(!demo&&typeof data==='string'&&type.startsWith('text/javascript'))data=data.replaceAll('art@practice.example','').replaceAll('Explore-possibilities-2026!','');if(!demo&&typeof data==='string'&&type.startsWith('text/html'))data=publicNetwork?publicInformation(pilotInformation(data)):pilotInformation(data);if(basePath&&typeof data==='string'&&type.startsWith('text/html'))data=data.replace(/(href|src|action)="\/(?!\/)/g,'$1="'+basePath+'/').replace('<html lang="en"','<html lang="en" data-network-base="'+basePath+'"');res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",...(secure?{'Strict-Transport-Security':'max-age=31536000'}:{}),...extra});res.end(type.startsWith('application/json')?JSON.stringify(data):data)};
  async function input(req,max=1500000){if(Number(req.headers['content-length'])>max)fail(413,'Upload is too large');let size=0,buf=[];for await(const chunk of req){size+=chunk.length;if(size>max)fail(413,'Upload is too large');buf.push(chunk)}try{return JSON.parse(Buffer.concat(buf).toString()||'{}')}catch{fail(400,'Invalid JSON')}}
  const server=http.createServer(async(req,res)=>{try{
  const u=new URL(req.url,'http://network.invalid'),p=u.pathname,m=req.method;
  if(reportPreview&&await reportPreview(req,res))return;
+ if(adaptivePreview&&await adaptivePreview.handle(req,res))return;
  if(!['GET','POST','PUT'].includes(m))return send(res,405,{error:'Method not allowed'});
  if(m==='GET'&&p==='/health'){await db.query('SELECT 1');return send(res,200,{ok:true,mode:demo?'fictional-preview':'isolated-pilot',storage:db.embedded?'embedded-development':'isolated-postgres'})}
  const actor=await auth.actor(req);
@@ -73,6 +76,7 @@ export async function createApp({db,demo=true,mail=null,origin,secure=false,seed
  }
  fail(404,'Not found');
  }catch(e){const status=e instanceof Failure?e.status:e.code==='23505'?409:500;send(res,status,{error:status===500?'Could not complete this request. Please try again.':status===409&&!(e instanceof Failure)?'This address or account is already in use.':e.message});if(status===500)console.error('Network request failed:',e.code||e.name)}});
+ if(adaptivePreview){server.once('listening',()=>adaptivePreview.start());server.on('close',()=>void adaptivePreview.stop());}
  server.requestTimeout=20000;server.headersTimeout=15000;
  return server;
 }

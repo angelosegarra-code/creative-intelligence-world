@@ -10,12 +10,15 @@ import {createAccountSecurity} from './account-security.mjs';
 import {createReportHandler} from './profile-reports/http.mjs';
 import {createOwnedReportService} from './profile-reports/service.mjs';
 import {PROMPT_VERSION} from './profile-reports/model.mjs';
+import {ADAPTIVE_VERSION} from './adaptive-coach/model.mjs';
+import {createAdaptiveService} from './adaptive-coach/service.mjs';
+import {createAdaptiveHandler} from './adaptive-coach/http.mjs';
 
 export function networkStore(pool){
  return {embedded:false,query:(sql,args=[])=>pool.query(sql,args),async transaction(work){const client=await pool.connect();try{await client.query('BEGIN');const value=await work({query:(sql,args=[])=>client.query(sql,args)});await client.query('COMMIT');return value}catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}}};
 }
 const digest=s=>createHash('sha256').update(s).digest('hex');
-export async function createEcosystemServer({adapter,origin,publicAccess=false,publicNetworkAccess=false,mail=null,sendAccountMail=null,reportService=null}={}){
+export async function createEcosystemServer({adapter,origin,publicAccess=false,publicNetworkAccess=false,mail=null,sendAccountMail=null,reportService=null,adaptiveService=null}={}){
  if(!adapter||!origin)throw Error('Database adapter and explicit origin required');
  if(publicNetworkAccess&&(!sendAccountMail||publicAccess))throw Error('Public coach registration requires verified account email and a separate protected Studio');
  const pool=adapter.pool,db=networkStore(pool);
@@ -28,17 +31,20 @@ export async function createEcosystemServer({adapter,origin,publicAccess=false,p
  const network=await createApp({db,demo:false,seedData:false,origin,secure:new URL(origin).protocol==='https:',basePath:'/network',sharedStudioLogin:true,publicNetwork:publicNetworkAccess,mail:sendAccountMail?((to,token)=>sendAccountMail({to,kind:'recovery',token})):mail,accountSecurity});
  const response=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body))};
  // Opt-in only. No schema installation, payment activation or provider calls on boot.
- const reportHandler=reportService?createReportHandler({...reportService,origin,actor:async req=>{
+ const resolveReportActor=async req=>{
   const sid=(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('ci_coach_sid='))?.slice(13);
   if(!sid)return null;
-  const row=(await pool.query(`SELECT u.id,u.email,a.verified_at FROM sessions s JOIN users u ON u.id=s.user_id JOIN coaching_network.account_security a ON a.owner_id=u.id WHERE s.token_hash=$1 AND s.expires_at>$2`,[digest(sid),Date.now()])).rows[0];
-  return row?{id:row.id,email:row.email,verified:!!row.verified_at}:null;
- }}):null;
+  const row=(await pool.query(`SELECT u.id,u.email,u.role,a.verified_at FROM sessions s JOIN users u ON u.id=s.user_id JOIN coaching_network.account_security a ON a.owner_id=u.id WHERE s.token_hash=$1 AND s.expires_at>$2`,[digest(sid),Date.now()])).rows[0];
+  return row?{id:row.id,email:row.email,role:row.role,verified:!!row.verified_at}:null;
+ };
+ const reportHandler=reportService?createReportHandler({...reportService,origin,adaptiveAvailable:!!adaptiveService,actor:resolveReportActor}):null;
+ const adaptiveHandler=adaptiveService?createAdaptiveHandler({...adaptiveService,origin,actor:resolveReportActor}):null;
  const attempts=new Map();
  const server=http.createServer(async(req,res)=>{try{
   const path=new URL(req.url,origin).pathname;
   if(reportService?.stripeWebhookHandler&&await reportService.stripeWebhookHandler(req,res))return;
   if(reportHandler&&await reportHandler(req,res))return;
+  if(adaptiveHandler&&await adaptiveHandler(req,res))return;
   if(path==='/health'){await pool.query('SELECT 1');return response(res,200,{ok:true,storage:'postgresql',identity:'shared'})}
   if((path==='/network'||path.startsWith('/network/'))&&process.env.RENDER&&!publicAccess&&!publicNetworkAccess&&(!staging||(!staging.hasSession(req)&&!staging.hasCredentials(req))))return studio.emit('request',req,res);
   if(path==='/network'){res.writeHead(303,{Location:'/network/','Cache-Control':'no-store'});return res.end()}
@@ -63,7 +69,8 @@ export async function createEcosystemServer({adapter,origin,publicAccess=false,p
  }catch{response(res,503,{error:'The workspace is temporarily unavailable. Please try again.'})}});
  server.requestTimeout=20000;server.headersTimeout=15000;
  if(reportService?.start)server.once('listening',()=>reportService.start());
- server.on('close',()=>{studio.emit('close');if(reportService?.stop)void reportService.stop()});
+ if(adaptiveService?.start)server.once('listening',()=>adaptiveService.start());
+ server.on('close',()=>{studio.emit('close');if(reportService?.stop)void reportService.stop();if(adaptiveService?.stop)void adaptiveService.stop()});
  return server;
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
@@ -78,7 +85,14 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   if(!table.rows[0].reports||!table.rows[0].entitlements)throw Error('Reviewed report migration is missing');
   reportService=createOwnedReportService({pool:adapter.pool,origin:process.env.CI_ECOSYSTEM_ORIGIN,method:process.env.CI_REPORT_METHOD||'curated',apiKey:process.env.GEMINI_API_KEY,model:process.env.CI_REPORT_MODEL,sendAccountMail:process.env.CI_REPORT_MAIL_READY==='yes'?sendAccountMail:null,stripeKey:process.env.CI_REPORT_STRIPE_KEY,stripeWebhookSecret:process.env.CI_REPORT_STRIPE_WEBHOOK_SECRET,paymentLinks:(process.env.CI_REPORT_PAYMENT_LINK_IDS||'').split(',').filter(Boolean),onWorkerError:code=>console.error(code)});
  }
- const server=await createEcosystemServer({adapter,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved',publicNetworkAccess:process.env.CI_NETWORK_PUBLIC==='approved',sendAccountMail,reportService});
+ let adaptiveService=null;
+ if(process.env.CI_ADAPTIVE_ENABLED==='approved'){
+  if(process.env.CI_ADAPTIVE_SCHEMA_READY!=='yes'||process.env.CI_ADAPTIVE_PROMPT_APPROVED!==ADAPTIVE_VERSION)throw Error('Reviewed adaptive schema and prompt required');
+  const table=await adapter.pool.query("SELECT to_regclass('ci_reports.adaptive_turns') AS turns");
+  if(!table.rows[0].turns)throw Error('Reviewed adaptive migration is missing');
+  adaptiveService=createAdaptiveService({pool:adapter.pool,apiKey:process.env.GEMINI_API_KEY,model:process.env.CI_ADAPTIVE_MODEL});
+ }
+ const server=await createEcosystemServer({adapter,adaptiveService,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved',publicNetworkAccess:process.env.CI_NETWORK_PUBLIC==='approved',sendAccountMail,reportService});
  server.listen(Number(process.env.PORT||3100),'0.0.0.0',()=>console.log('CI World ecosystem ready'));
  process.on('SIGTERM',()=>server.close(()=>process.exit(0)));
 }

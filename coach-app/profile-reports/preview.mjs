@@ -29,7 +29,7 @@ export function createReportPreview({origin,secure=false}={}){
     return {id,duplicate:false};
    }
   };
-  if(req.method==='GET'&&path==='/api/profile-reports/config'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'});res.end(JSON.stringify({ready:true,preview:true,method:'curated',entitled:true,receiptEnabled:false,fictionalAnswers}));return true;}
+  if(req.method==='GET'&&path==='/api/profile-reports/config'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'});res.end(JSON.stringify({ready:true,preview:true,method:'curated',adaptiveAvailable:true,entitled:true,receiptEnabled:false,fictionalAnswers}));return true;}
   return createReportHandler({store,actor:async()=>({id:sid,verified:true}),origin,ready:true,preview:true})(req,res);
  };
 }
