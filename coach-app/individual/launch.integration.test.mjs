@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import EmbeddedPostgres from 'embedded-postgres';
 import pg from 'pg';
 import Stripe from 'stripe';
+import {probeDelivery} from '../ops/probe-delivery.mjs';
 import {createEcosystemServer} from '../ecosystem-server.mjs';
 import {createPostgresAdapter} from '../postgres-adapter.mjs';
 import {createOwnedReportService} from '../profile-reports/service.mjs';
@@ -69,6 +70,10 @@ test('mounted launch journey: signed payment to private report to returning prog
    const account=await ok('/api/individual/account');assert.equal(account.entitled,true);const detail=await ok('/api/individual/journey/goals/'+goalId);assert.equal(detail.goal.title,'Explore two colors');assert.equal(detail.learning.length,1);assert.equal((await ok('/api/profile-reports/'+reportId)).report.status,'ready');
    const review=await ok('/api/adaptive-coach',{requestId:randomUUID(),goalId,question:'What could I adapt?',consent:true},202);assert.equal((await adaptive.worker.tick()).generated,true);const latest=providerInputs.at(-1);assert.equal(latest.goal.title,'Explore two colors');assert.match(latest.reflections[0].text,/manageable/);assert.equal(latest.previousGuidance.length,1);assert.doesNotMatch(JSON.stringify(latest),/@practice.example|password_hash|password_salt/);assert.notEqual((await ok('/api/adaptive-coach/'+review.id)).turn.result.nextStep,(await ok('/api/adaptive-coach/'+firstReview)).turn.result.nextStep);
    assert.equal((await request('/')).status,401);assert.equal(mail.filter(m=>m.kind==='report-ready').length,1,'Returning does not send a duplicate report notification');
+  });
+  await t.test('operator probe uses only a founder alias and fictional private records',async()=>{
+   const probeId=randomUUID(),result=await probeDelivery({pool,probeId,origin,port:55885,tick:()=>reports.worker.tick()});assert.equal(result.profileReady,true);assert.equal(result.notificationAccepted,true);assert.equal(result.savedGoalReadable,true);assert.equal(result.aiUsed,false);assert.equal(result.realPaymentUsed,false);
+   assert.ok(mail.some(m=>m.to==='angelo.segarra+ci-delivery-'+probeId.slice(0,8)+'@gmail.com'&&m.kind==='report-ready'));const again=await probeDelivery({pool,probeId,origin,port:55885,tick:()=>reports.worker.tick()});assert.equal(again.profileReady,true);assert.equal(mail.filter(m=>m.to==='angelo.segarra+ci-delivery-'+probeId.slice(0,8)+'@gmail.com'&&m.kind==='report-ready').length,1);
   });
   await t.test('shutdown finishes in-flight work before closing database connections',async()=>{
    let release,announce;const gate=new Promise(r=>release=r),started=new Promise(r=>announce=r);const original=mountedReports.stop;

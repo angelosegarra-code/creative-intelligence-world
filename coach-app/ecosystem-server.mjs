@@ -79,7 +79,7 @@ export async function createEcosystemServer({adapter,origin,publicAccess=false,p
  server.on('close',()=>{void server.drain().catch(()=>console.error('CI_ECOSYSTEM_SHUTDOWN_UNCONFIRMED'));});
  return server;
 }
-if(process.argv[1]===fileURLToPath(import.meta.url)){
+export async function startEcosystemFromEnvironment(){
  if(process.env.CI_ECOSYSTEM_SCHEMA_READY!=='yes')throw Error('Verified migration and backup reference required before ecosystem startup');
  const sendAccountMail=createAccountMailer();
  if(process.env.CI_ECOSYSTEM_PUBLIC==='approved'&&!sendAccountMail)throw Error('Configure verified account email before public onboarding');
@@ -103,5 +103,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const server=await createEcosystemServer({adapter,adaptiveService,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved',publicNetworkAccess:process.env.CI_NETWORK_PUBLIC==='approved',sendAccountMail,reportService});
  server.listen(Number(process.env.PORT||3100),'0.0.0.0',()=>console.log('CI World ecosystem ready'));
  process.on('SIGTERM',()=>server.close(async()=>{try{await server.drain();process.exit(0);}catch{process.exit(1);}}));
+ return server;
 }
+if(process.argv[1]===fileURLToPath(import.meta.url))await startEcosystemFromEnvironment();
 
