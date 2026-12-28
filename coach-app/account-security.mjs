@@ -11,10 +11,11 @@ export function createAccountSecurity({db,mail,now=Date.now}){
    if(r.rows.length)await mail({to:email,kind:'verify',token});
    return {ok:true,message:'If verification is needed, an email has been sent. Please check your inbox.'};
   },
-  async resend(email){const a=(await db.query('SELECT id,email FROM users WHERE email=$1',[String(email||'').trim().toLowerCase()])).rows[0];return a?this.requestVerification(a):{ok:true,message:'If verification is needed, an email has been sent. Please check your inbox.'}},
+  async resend(email){const a=(await db.query('SELECT id,email FROM users WHERE email=$1',[String(email||'').trim().toLowerCase()])).rows[0];if(a){await db.query('INSERT INTO coaching_network.account_security(owner_id,verification_required) VALUES($1,false) ON CONFLICT(owner_id) DO NOTHING',[a.id]);return this.requestVerification(a)}return {ok:true,message:'If verification is needed, an email has been sent. Please check your inbox.'}},
   async verify(token){
    if(!/^[a-f0-9]{48}$/.test(token||''))return false;
    const r=await db.query('UPDATE coaching_network.account_security SET verified_at=CURRENT_TIMESTAMP,token_hash=NULL,token_expires_at=NULL WHERE token_hash=$1 AND token_expires_at>$2 AND verified_at IS NULL RETURNING owner_id',[sha(token),now()]);return !!r.rows.length;
   }
  };
 }
+
