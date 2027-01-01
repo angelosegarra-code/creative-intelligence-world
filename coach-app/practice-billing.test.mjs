@@ -40,3 +40,11 @@ test('practice subscription lifecycle, signatures, replay and tier isolation',as
  assert.equal((await db.query("SELECT tier FROM coaching_network.memberships WHERE owner_id='two'")).rows[0].tier,'partner','preserve existing partner access');
  await assert.rejects(billing.checkout({...a,role:'client'}),/coach account/);
 });
+
+// Restricted server keys must match the configured mode.
+test('practice billing accepts matching restricted keys only',()=>{
+ const config={db:{},origin:'https://example.test',priceId:'price_test',webhookSecret:'whsec_fictional',stripeClient:{}};
+ for(const key of ['sk_test_fictional','rk_test_fictional'])assert.doesNotThrow(()=>createPracticeBilling({...config,key,mode:'test'}));
+ for(const key of ['sk_live_fictional','rk_live_fictional','pk_test_fictional',''])assert.throws(()=>createPracticeBilling({...config,key,mode:'test'}),/matching Stripe/);
+ assert.doesNotThrow(()=>createPracticeBilling({...config,key:'rk_live_fictional',mode:'live'}));
+});
