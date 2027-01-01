@@ -112,7 +112,7 @@ export async function startEcosystemFromEnvironment(){
   if(process.env.CI_PRACTICE_TOOLS!=='approved')throw Error('Enable practice tools before billing');
   const table=await adapter.pool.query("SELECT to_regclass('coaching_network.practice_billing') AS billing,to_regclass('coaching_network.practice_billing_events') AS events");
   if(!table.rows[0]?.billing||!table.rows[0]?.events)throw Error('Apply reviewed practice billing migration first');
-  practiceBilling=createPracticeBilling({db:networkStore(adapter.pool),origin:process.env.CI_ECOSYSTEM_ORIGIN,key:process.env.CI_PRACTICE_STRIPE_KEY,priceId:process.env.CI_PRACTICE_PRICE_ID,webhookSecret:process.env.CI_PRACTICE_WEBHOOK_SECRET,mode:process.env.CI_PRACTICE_BILLING_MODE||'test'});
+  practiceBilling=createPracticeBilling({db:networkStore(adapter.pool),origin:process.env.CI_ECOSYSTEM_ORIGIN,key:process.env.CI_PRACTICE_STRIPE_KEY,priceId:process.env.CI_PRACTICE_PRICE_ID,webhookSecret:process.env.CI_PRACTICE_WEBHOOK_SECRET,mode:process.env.CI_PRACTICE_BILLING_MODE||'test',testOwnerIds:(process.env.CI_PRACTICE_TEST_OWNER_IDS||'').split(',').map(id=>id.trim()).filter(Boolean)});
   await practiceBilling.verifyPrice();
  }
  const server=await createEcosystemServer({adapter,adaptiveService,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved',publicNetworkAccess:process.env.CI_NETWORK_PUBLIC==='approved',sendAccountMail,reportService,practiceBilling,practiceToolsEnabled:process.env.CI_PRACTICE_TOOLS==='approved',practiceRemindersEnabled:process.env.CI_PRACTICE_REMINDERS==='approved'});

@@ -1,8 +1,10 @@
 import Stripe from 'stripe';
 import {fail} from '../coaching-network-prototype/identity.mjs';
 const active=s=>s==='active';
-export function createPracticeBilling({db,origin,key,priceId,webhookSecret,mode='test',stripeClient=null}){
+export function createPracticeBilling({db,origin,key,priceId,webhookSecret,mode='test',stripeClient=null,testOwnerIds=[]}){
  if(!['test','live'].includes(mode)||!['sk_'+mode+'_','rk_'+mode+'_'].some(prefix=>key?.startsWith(prefix))||!priceId?.startsWith('price_')||!webhookSecret?.startsWith('whsec_'))throw Error('Explicit matching Stripe billing configuration required');
+ const testOwners=new Set(testOwnerIds.filter(id=>typeof id==='string'&&id));
+ const testAvailable=actor=>mode!=='test'||testOwners.has(actor?.id);
  const stripe=stripeClient||new Stripe(key),base=origin.replace(/\/$/,'')+'/network/practice-membership';
  async function verifyPrice(){
   const p=await stripe.prices.retrieve(priceId);
@@ -10,11 +12,13 @@ export function createPracticeBilling({db,origin,key,priceId,webhookSecret,mode=
  }
  async function status(actor){
   if(actor?.role!=='coach'||actor.suspended)fail(403,'Active coach account required');
+  if(!testAvailable(actor))return {status:'unavailable',active:false,mode,available:false};
   const b=(await db.query('SELECT subscription_status FROM coaching_network.practice_billing WHERE owner_id=$1',[actor.id])).rows[0];
-  return {status:b?.subscription_status||'none',active:active(b?.subscription_status)};
+  return {status:b?.subscription_status||'none',active:active(b?.subscription_status),mode,available:true};
  }
  async function requireVerified(actor){
   if(actor?.role!=='coach'||actor.suspended)fail(403,'Active coach account required');
+  if(!testAvailable(actor))fail(403,'Sandbox billing is limited to designated test accounts');
   const v=(await db.query('SELECT verified_at FROM coaching_network.account_security WHERE owner_id=$1',[actor.id])).rows[0];
   if(!v?.verified_at)fail(403,'Verify your email before managing billing');
  }
@@ -61,7 +65,7 @@ export function createPracticeBilling({db,origin,key,priceId,webhookSecret,mode=
    // Fetch current state under a customer lock, so older events cannot overwrite newer state.
    const customer=typeof event.data.object.customer==='string'?event.data.object.customer:event.data.object.customer?.id;
    const row=(await c.query('SELECT * FROM coaching_network.practice_billing WHERE customer_id=$1 FOR UPDATE',[customer])).rows[0];
-   if(!row)return;
+   if(!row||!testAvailable({id:row.owner_id}))return;
    const sub=await stripe.subscriptions.retrieve(id);
    const subCustomer=typeof sub.customer==='string'?sub.customer:sub.customer?.id;
    if(sub.livemode!==(mode==='live')||subCustomer!==row.customer_id||sub.metadata?.ci_practice_owner!==row.owner_id||!sub.items?.data?.some(i=>i.price?.id===priceId))throw Error('Subscription does not match practice billing');
