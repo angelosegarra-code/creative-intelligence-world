@@ -12,17 +12,18 @@ export function networkStore(pool){
  return {embedded:false,query:(sql,args=[])=>pool.query(sql,args),async transaction(work){const client=await pool.connect();try{await client.query('BEGIN');const value=await work({query:(sql,args=[])=>client.query(sql,args)});await client.query('COMMIT');return value}catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}}};
 }
 const digest=s=>createHash('sha256').update(s).digest('hex');
-export async function createEcosystemServer({adapter,origin,publicAccess=false,publicNetworkAccess=false,mail=null,sendAccountMail=null}={}){
+export async function createEcosystemServer({adapter,origin,publicAccess=false,publicNetworkAccess=false,mail=null,sendAccountMail=null,practiceToolsEnabled=false}={}){
  if(!adapter||!origin)throw Error('Database adapter and explicit origin required');
  if(publicNetworkAccess&&(!sendAccountMail||publicAccess))throw Error('Public coach registration requires verified account email and a separate protected Studio');
  const pool=adapter.pool,db=networkStore(pool);
  const ready=await pool.query("SELECT to_regclass('coaching_network.memberships') AS membership,to_regclass('public.organization_learning_feedback') AS feedback");
  if(!ready.rows[0]?.membership||!ready.rows[0]?.feedback)throw Error('Apply reviewed ecosystem migration after backup before starting');
+ if(practiceToolsEnabled){const r=await pool.query("SELECT to_regclass('coaching_network.practice_slots') AS slots,to_regclass('coaching_network.practice_bookings') AS bookings");if(!r.rows[0]?.slots||!r.rows[0]?.bookings)throw Error('Apply reviewed practice tools migration before enabling');}
  let accountSecurity=null;
  if(sendAccountMail){const table=await pool.query("SELECT to_regclass('coaching_network.account_security') AS security");if(!table.rows[0]?.security)throw Error('Apply reviewed account security migration before enabling account mail');accountSecurity=createAccountSecurity({db,mail:sendAccountMail})}
  const studio=createPostgresServer(adapter,{publicAccess,accountSecurity,sendAccountMail});
  const staging=process.env.RENDER&&!publicAccess?stagingAccess(process.env.STAGING_ACCESS_USER,process.env.STAGING_ACCESS_PASSWORD):null;
- const network=await createApp({db,demo:false,seedData:false,origin,secure:new URL(origin).protocol==='https:',basePath:'/network',sharedStudioLogin:true,publicNetwork:publicNetworkAccess,mail:sendAccountMail?((to,token)=>sendAccountMail({to,kind:'recovery',token})):mail,accountSecurity});
+ const network=await createApp({db,demo:false,seedData:false,origin,secure:new URL(origin).protocol==='https:',basePath:'/network',sharedStudioLogin:true,publicNetwork:publicNetworkAccess,practiceToolsEnabled,mail:sendAccountMail?((to,token)=>sendAccountMail({to,kind:'recovery',token})):mail,accountSecurity});
  const response=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body))};
  const attempts=new Map();
  const server=http.createServer(async(req,res)=>{try{
@@ -58,7 +59,8 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  const sendAccountMail=createAccountMailer();
  if(process.env.CI_ECOSYSTEM_PUBLIC==='approved'&&!sendAccountMail)throw Error('Configure verified account email before public onboarding');
  const adapter=createPostgresAdapter();
- const server=await createEcosystemServer({adapter,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved',publicNetworkAccess:process.env.CI_NETWORK_PUBLIC==='approved',sendAccountMail});
+ const server=await createEcosystemServer({adapter,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved',publicNetworkAccess:process.env.CI_NETWORK_PUBLIC==='approved',sendAccountMail,practiceToolsEnabled:process.env.CI_PRACTICE_TOOLS==='approved'});
  server.listen(Number(process.env.PORT||3100),'0.0.0.0',()=>console.log('CI World ecosystem ready'));
  process.on('SIGTERM',()=>server.close(()=>process.exit(0)));
 }
+
