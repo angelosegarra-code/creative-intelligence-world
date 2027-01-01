@@ -11,7 +11,7 @@ import {pilotInformation} from './pilot-information.mjs';
 import {publicInformation} from './public-information.mjs';
 import {practiceTools} from './practice-tools.mjs';
 const root=new URL('./',import.meta.url);
-export async function createApp({db,demo=true,mail=null,origin,secure=false,seedData=true,basePath='',sharedStudioLogin=false,accountSecurity=null,publicNetwork=false,practiceToolsEnabled=false}={}){
+export async function createApp({db,demo=true,mail=null,origin,secure=false,seedData=true,basePath='',sharedStudioLogin=false,accountSecurity=null,publicNetwork=false,practiceToolsEnabled=false,practiceRemindersEnabled=false}={}){
  if(publicNetwork&&(demo||!accountSecurity||!mail||!sharedStudioLogin))throw Error('Public registration requires verified production identity and recovery');
  if(seedData&&demo)await seed(db);
  const auth=identity(db,{demo,mail,accountSecurity,publicNetwork}),repo=profiles(db,{publicNetwork}),tools=practiceTools(db,{publicNetwork});
@@ -49,11 +49,11 @@ export async function createApp({db,demo=true,mail=null,origin,secure=false,seed
  }
  if(practiceToolsEnabled && /^\/booking-api\/[a-z0-9-]+$/.test(p)){
   const slug=p.split('/')[2];
-  if(m==='GET')return send(res,200,{slots:await tools.publicSlots(slug)});
+  if(m==='GET')return send(res,200,{slots:await tools.publicSlots(slug),remindersAvailable:practiceRemindersEnabled});
   if(m==='POST'){
    const peer=secure?(req.headers['x-forwarded-for']||req.socket.remoteAddress).split(',').at(-1).trim():req.socket.remoteAddress;
    await auth.limit('practice-book:'+peer,20);
-   return send(res,201,await tools.book(slug,await input(req,5000)));
+   return send(res,201,await tools.book(slug,await input(req,5000),{remindersEnabled:practiceRemindersEnabled}));
   }
  }
  if(m==='GET'&&p==='/api/directory')return send(res,200,{profiles:await repo.directory(Object.fromEntries(u.searchParams))});
