@@ -14,7 +14,10 @@ test('signed account mail relay rejects forgery, stale requests, extra recipient
  const payload=mailPayload({to:'owner@example.test',kind:'verify',token:'b'.repeat(48)});const signed={...payload,signature:sign('sha256',Buffer.from(canonicalMail(payload)),pair.privateKey).toString('hex')};
  assert.equal(send({...signed,signature:'0'.repeat(512)}).ok,false);assert.equal(send({...signed,to:'a@example.test,b@example.test'}).ok,false);assert.equal(send({...signed,issuedAt:1}).ok,false);assert.equal(sent.length,0);
  assert.equal(send(signed).status,'sent');assert.equal(send(signed).status,'duplicate');assert.equal(sent.length,1);assert.match(sent[0].body,/https:\/\/ci-world-coach-studio.onrender.com\/network\/account#verify=/);
- quota=20;const next=mailPayload({to:'owner@example.test',kind:'recovery',token:'c'.repeat(48)});next.signature=sign('sha256',Buffer.from(canonicalMail(next)),pair.privateKey).toString('hex');assert.equal(send(next).status,'quota');assert.equal(sent.length,1);
+ const reminder=mailPayload({to:'client@example.test',kind:'practice-reminder',token:'d'.repeat(48)},{id:'d'.repeat(32)});
+ reminder.signature=sign('sha256',Buffer.from(canonicalMail(reminder)),pair.privateKey).toString('hex');
+ assert.equal(send(reminder).status,'sent');assert.equal(send(reminder).status,'duplicate');assert.match(sent[1].body,/coming up within the next hour/);
+ quota=20;const next=mailPayload({to:'owner@example.test',kind:'recovery',token:'c'.repeat(48)});next.signature=sign('sha256',Buffer.from(canonicalMail(next)),pair.privateKey).toString('hex');assert.equal(send(next).status,'quota');assert.equal(sent.length,2);
 });
 test('mail transport fails closed and never accepts another endpoint or delivery failure',async()=>{
  const pair=generateKeyPairSync('rsa',{modulusLength:2048}),privateKey=pair.privateKey.export({type:'pkcs8',format:'pem'});assert.equal(createAccountMailer({}),null);assert.throws(()=>createAccountMailer({url:'https://attacker.example',privateKey}));
@@ -22,3 +25,4 @@ test('mail transport fails closed and never accepts another endpoint or delivery
  await assert.rejects(createAccountMailer({...config,fetchImpl:async()=>({ok:true,json:async()=>({ok:false,status:'quota'})})})({to:'a@example.test',kind:'recovery',token:'a'.repeat(48)}),/could not be confirmed/);
  const messages=[];const mail=createAccountMailer({...config,fetchImpl:async(url,args)=>{messages.push(JSON.parse(args.body));return {ok:true,json:async()=>({ok:true,status:'sent'})}}});await mail({to:'A@EXAMPLE.TEST',kind:'coach-invite',token:'d'.repeat(48)});assert.equal(messages[0].to,'a@example.test');assert.equal(verify('sha256',Buffer.from(canonicalMail(messages[0])),pair.publicKey,Buffer.from(messages[0].signature,'hex')),true);
 });
+

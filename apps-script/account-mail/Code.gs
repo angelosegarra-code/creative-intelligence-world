@@ -17,6 +17,7 @@ function ciVerifySignature_(message,signature) {
 }
 function ciReply_(b) { return ContentService.createTextOutput(JSON.stringify(b)).setMimeType(ContentService.MimeType.JSON); }
 function ciTemplate_(b) {
+ if(b.kind==='practice-reminder')return {subject:'Your coaching session reminder',body:'Creative Intelligence World\n\nYour coaching session is coming up within the next hour. Check your calendar for the time or contact your coach if your plans have changed.\n\nYou requested this reminder when booking.'};
  var definitions={
   verify:['Verify your Creative Intelligence World email','/network/account','verify','Verify your email to finish creating your account. This link expires in 30 minutes.'],
   recovery:['Reset your Creative Intelligence World password','/network/reset','token','You requested a password reset. This link expires in 30 minutes and can be used once. Resetting signs out existing sessions.'],
@@ -50,3 +51,4 @@ function doPost(e) {
  finally { if(locked)lock.releaseLock(); }
 }
 function authorizeAccountMail() { return MailApp.getRemainingDailyQuota(); }
+
