@@ -1,0 +1,31 @@
+import {chromium} from 'playwright';
+import {readFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import {openDatabase} from './db.mjs';
+import {createApp} from './server.mjs';
+import {scrypt} from './identity.mjs';
+const db=await openDatabase();await db.migrate();
+for(const sql of (await readFile(new URL('./practice-tools.sql',import.meta.url),'utf8')).split(';').map(s=>s.trim()).filter(Boolean))await db.query(sql);
+const password='Fictional-browser-password-2027',salt='test-salt',hash=Buffer.from(await scrypt(password,salt,64)).toString('hex');
+await db.query("INSERT INTO users(id,email,role,password_salt,password_hash) VALUES('coach','coach@example.test','coach',$1,$2)",[salt,hash]);
+await db.query("INSERT INTO coaching_network.memberships(owner_id,tier) VALUES('coach','professional')");
+await db.query("INSERT INTO coaching_network.profiles(owner_id,slug,draft,state) VALUES('coach','test-coach','{}','approved')");
+await db.query("INSERT INTO coaching_network.published_profiles(slug,owner_id,data,published_revision) VALUES('test-coach','coach','{}',1)");
+const server=await createApp({db,demo:false,seedData:false,practiceToolsEnabled:true});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,headless:true,args:['--no-sandbox']});
+try{
+ const coach=await browser.newContext({viewport:{width:390,height:844}}),page=await coach.newPage();
+ const login=await coach.request.post(origin+'/api/auth/login',{headers:{Origin:origin},data:{email:'coach@example.test',password}});assert.equal(login.status(),200);
+ await page.goto(origin+'/practice-tools');await page.locator('#tools').waitFor({state:'visible'});
+ const d=new Date(Date.now()+86400000);d.setUTCMinutes(0,0,0);
+ await page.locator('#start').fill(d.toISOString().slice(0,16));await page.getByRole('button',{name:'Add available time'}).click();
+ await page.getByText('Available time added.').waitFor();
+ const client=await browser.newContext({viewport:{width:390,height:844}}),cp=await client.newPage();
+ await cp.goto(origin+'/book/test-coach');await cp.locator('#slot option').first().waitFor({state:'attached'});
+ await cp.locator('#name').fill('Fictional Client');await cp.locator('#email').fill('client@example.test');await cp.locator('#consent').check();await cp.getByRole('button',{name:'Reserve this time'}).click();
+ await cp.getByText('Your time is reserved.').waitFor();assert.match(await cp.getByText('Add to calendar').getAttribute('href'),/calendar.*ics/);
+ await page.reload();await page.getByText('Fictional Client').waitFor();
+ await page.locator('.booking select').nth(1).selectOption('paid');await page.getByRole('button',{name:'Save status'}).click();await page.getByText('Booking updated.').waitFor();
+ console.log('Mobile-width browser flow passed: sign in, add slot, book, calendar link, record payment status.');
+}finally{await browser.close();await new Promise(r=>server.close(r));await db.close()}
