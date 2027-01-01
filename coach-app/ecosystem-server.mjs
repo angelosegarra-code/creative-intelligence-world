@@ -5,6 +5,8 @@ import {createHash} from 'node:crypto';
 import {createPostgresAdapter} from './postgres-adapter.mjs';
 import {createPostgresServer,stagingAccess} from './postgres-server.mjs';
 import {createApp} from '../coaching-network-prototype/server.mjs';
+import {createPracticeBilling,handlePracticeWebhook} from './practice-billing.mjs';
+import {dispatchPracticeReminders} from '../coaching-network-prototype/practice-tools.mjs';
 import {createAccountMailer} from './account-mail.mjs';
 import {createAccountSecurity} from './account-security.mjs';
 import {createReportHandler} from './profile-reports/http.mjs';
@@ -19,17 +21,19 @@ export function networkStore(pool){
  return {embedded:false,query:(sql,args=[])=>pool.query(sql,args),async transaction(work){const client=await pool.connect();try{await client.query('BEGIN');const value=await work({query:(sql,args=[])=>client.query(sql,args)});await client.query('COMMIT');return value}catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}}};
 }
 const digest=s=>createHash('sha256').update(s).digest('hex');
-export async function createEcosystemServer({adapter,origin,publicAccess=false,publicNetworkAccess=false,mail=null,sendAccountMail=null,reportService=null,adaptiveService=null}={}){
+export async function createEcosystemServer({adapter,origin,publicAccess=false,publicNetworkAccess=false,mail=null,sendAccountMail=null,reportService=null,adaptiveService=null,practiceToolsEnabled=false,practiceRemindersEnabled=false,practiceBilling=null}={}){
  if(!adapter||!origin)throw Error('Database adapter and explicit origin required');
  if(publicNetworkAccess&&(!sendAccountMail||publicAccess))throw Error('Public coach registration requires verified account email and a separate protected Studio');
  const pool=adapter.pool,db=networkStore(pool);
  const ready=await pool.query("SELECT to_regclass('coaching_network.memberships') AS membership,to_regclass('public.organization_learning_feedback') AS feedback");
  if(!ready.rows[0]?.membership||!ready.rows[0]?.feedback)throw Error('Apply reviewed ecosystem migration after backup before starting');
+ if(practiceToolsEnabled){const r=await pool.query("SELECT to_regclass('coaching_network.practice_slots') AS slots,to_regclass('coaching_network.practice_bookings') AS bookings");if(!r.rows[0]?.slots||!r.rows[0]?.bookings)throw Error('Apply reviewed practice tools migration before enabling');}
+ if(practiceRemindersEnabled&&(!practiceToolsEnabled||!sendAccountMail))throw Error('Practice reminders require enabled tools and approved mail relay');
  let accountSecurity=null;
  if(sendAccountMail){const table=await pool.query("SELECT to_regclass('coaching_network.account_security') AS security");if(!table.rows[0]?.security)throw Error('Apply reviewed account security migration before enabling account mail');accountSecurity=createAccountSecurity({db,mail:sendAccountMail})}
  const studio=createPostgresServer(adapter,{publicAccess,accountSecurity,sendAccountMail});
  const staging=process.env.RENDER&&!publicAccess?stagingAccess(process.env.STAGING_ACCESS_USER,process.env.STAGING_ACCESS_PASSWORD):null;
- const network=await createApp({db,demo:false,seedData:false,origin,secure:new URL(origin).protocol==='https:',basePath:'/network',sharedStudioLogin:true,publicNetwork:publicNetworkAccess,individualAvailable:!!reportService&&!!accountSecurity,mail:sendAccountMail?((to,token)=>sendAccountMail({to,kind:'recovery',token})):mail,accountSecurity});
+ const network=await createApp({db,demo:false,seedData:false,origin,secure:new URL(origin).protocol==='https:',basePath:'/network',sharedStudioLogin:true,publicNetwork:publicNetworkAccess,individualAvailable:!!reportService&&!!accountSecurity,practiceToolsEnabled,practiceRemindersEnabled,practiceBilling,mail:sendAccountMail?((to,token)=>sendAccountMail({to,kind:'recovery',token})):mail,accountSecurity});
  const response=(res,status,body)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(body))};
  // Opt-in only. No schema installation, payment activation or provider calls on boot.
  const resolveReportActor=async req=>{
@@ -44,6 +48,7 @@ export async function createEcosystemServer({adapter,origin,publicAccess=false,p
  const attempts=new Map();
  const server=http.createServer(async(req,res)=>{try{
   const path=new URL(req.url,origin).pathname;
+  if(practiceBilling&&path==='/network/api/practice-billing/webhook'&&await handlePracticeWebhook(req,res,practiceBilling))return;
   if(reportService?.stripeWebhookHandler&&await reportService.stripeWebhookHandler(req,res))return;
   if(individualHandler&&await individualHandler(req,res))return;
   if(reportHandler&&await reportHandler(req,res))return;
@@ -71,11 +76,13 @@ export async function createEcosystemServer({adapter,origin,publicAccess=false,p
   return studio.emit('request',req,res);
  }catch{response(res,503,{error:'The workspace is temporarily unavailable. Please try again.'})}});
  server.requestTimeout=20000;server.headersTimeout=15000;
+ let reminderTimer=null,reminderRunning=false,reminderJob=null;
+ if(practiceRemindersEnabled){const tick=()=>{if(reminderRunning)return;reminderRunning=true;reminderJob=dispatchPracticeReminders(db,sendAccountMail).catch(()=>console.error('Practice reminder dispatch failed')).finally(()=>{reminderRunning=false})};reminderTimer=setInterval(tick,60000);reminderTimer.unref()}
  if(reportService?.start)server.once('listening',()=>reportService.start());
  if(adaptiveService?.start)server.once('listening',()=>adaptiveService.start());
  let draining=null;
  // Finish in-flight durable jobs before closing their database connections.
- server.drain=()=>draining||(draining=(async()=>{await Promise.all([reportService?.stop?.(),adaptiveService?.stop?.()]);await adapter.close();})());
+ server.drain=()=>draining||(draining=(async()=>{if(reminderTimer)clearInterval(reminderTimer);await Promise.all([reportService?.stop?.(),adaptiveService?.stop?.(),reminderJob]);await adapter.close();})());
  server.on('close',()=>{void server.drain().catch(()=>console.error('CI_ECOSYSTEM_SHUTDOWN_UNCONFIRMED'));});
  return server;
 }
@@ -100,7 +107,15 @@ export async function startEcosystemFromEnvironment(){
   if(!table.rows[0].turns)throw Error('Reviewed adaptive migration is missing');
   adaptiveService=createAdaptiveService({pool:adapter.pool,apiKey:process.env.GEMINI_API_KEY,model:process.env.CI_ADAPTIVE_MODEL});
  }
- const server=await createEcosystemServer({adapter,adaptiveService,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved',publicNetworkAccess:process.env.CI_NETWORK_PUBLIC==='approved',sendAccountMail,reportService});
+ let practiceBilling=null;
+ if(process.env.CI_PRACTICE_BILLING_APPROVED==='yes'){
+  if(process.env.CI_PRACTICE_TOOLS!=='approved')throw Error('Enable practice tools before billing');
+  const table=await adapter.pool.query("SELECT to_regclass('coaching_network.practice_billing') AS billing,to_regclass('coaching_network.practice_billing_events') AS events");
+  if(!table.rows[0]?.billing||!table.rows[0]?.events)throw Error('Apply reviewed practice billing migration first');
+  practiceBilling=createPracticeBilling({db:networkStore(adapter.pool),origin:process.env.CI_ECOSYSTEM_ORIGIN,key:process.env.CI_PRACTICE_STRIPE_KEY,priceId:process.env.CI_PRACTICE_PRICE_ID,webhookSecret:process.env.CI_PRACTICE_WEBHOOK_SECRET,mode:process.env.CI_PRACTICE_BILLING_MODE||'test'});
+  await practiceBilling.verifyPrice();
+ }
+ const server=await createEcosystemServer({adapter,adaptiveService,origin:process.env.CI_ECOSYSTEM_ORIGIN,publicAccess:process.env.CI_ECOSYSTEM_PUBLIC==='approved',publicNetworkAccess:process.env.CI_NETWORK_PUBLIC==='approved',sendAccountMail,reportService,practiceBilling,practiceToolsEnabled:process.env.CI_PRACTICE_TOOLS==='approved',practiceRemindersEnabled:process.env.CI_PRACTICE_REMINDERS==='approved'});
  server.listen(Number(process.env.PORT||3100),'0.0.0.0',()=>console.log('CI World ecosystem ready'));
  process.on('SIGTERM',()=>server.close(async()=>{try{await server.drain();process.exit(0);}catch{process.exit(1);}}));
  return server;

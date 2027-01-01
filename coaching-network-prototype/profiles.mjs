@@ -1,12 +1,21 @@
 import {fail,token} from './identity.mjs';
 export const specialties=['Art & creativity','Leadership','Life transitions','Career development','Team coaching','Physical development','Personal development','Spiritual development','Creative development','Professional development'];
-const fields={name:100,headline:150,bio:3000,credentials:1000,philosophy:2000,specialty:80,location:120,languages:200,approach:300,website:500,contact:500,social:1000,services:3000,articles:3000,events:3000,photoId:48};
+const fields={name:100,headline:150,bio:3000,credentials:1000,philosophy:2000,specialty:80,location:120,languages:200,approach:300,website:500,contact:500,bookingLink:500,paymentLink:500,social:1000,services:3000,articles:3000,events:3000,photoId:48};
+// Initial integrations deliberately accept only coach-owned public Calendly and Stripe Payment Links.
+export function practiceActionLink(value,kind){
+ if(typeof value!=='string'||!value||value.length>500)return '';
+ let u;try{u=new URL(value)}catch{return ''}
+ if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash)return '';
+ const valid=kind==='booking'?u.hostname==='calendly.com'&&/^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*\/?$/.test(u.pathname):kind==='payment'?u.hostname==='buy.stripe.com'&&/^\/[A-Za-z0-9]+$/.test(u.pathname):false;
+ return valid?u.href:'';
+}
 export function cleanProfile(input){
  if(!input||typeof input!=='object'||Array.isArray(input))fail(400,'Invalid profile');
  for(const k of Object.keys(input))if(![...Object.keys(fields),'slug'].includes(k))fail(400,'Unexpected profile field: '+k);
  const out={};for(const [k,max] of Object.entries(fields)){const v=input[k]??'';if(typeof v!=='string'||v.length>max||/[<>\u0000-\u0008]/.test(v))fail(400,'Invalid '+k);out[k]=v.trim()}
  if(!out.name||!specialties.includes(out.specialty))fail(400,'Name and specialization are required');
  for(const k of ['website','contact'])if(out[k]){let u;try{u=new URL(out[k])}catch{fail(400,'Invalid '+k)}if(u.protocol!=='https:'||u.username||u.password)fail(400,'Use a public HTTPS '+k)}
+ for(const [field,kind,label] of [['bookingLink','booking','Calendly scheduling link'],['paymentLink','payment','Stripe Payment Link']])if(out[field]){const url=practiceActionLink(out[field],kind);if(!url)fail(400,'Use a public '+label+' without login details, query parameters or fragments');out[field]=url}
  if(out.social)for(const line of out.social.split('\n').filter(Boolean)){try{const u=new URL(line);if(u.protocol!=='https:'||u.username||u.password)throw Error()}catch{fail(400,'Social links must be HTTPS addresses, one per line')}}
  if(out.photoId&&!/^[a-f0-9]{48}$/.test(out.photoId))fail(400,'Invalid photograph');
  return out;
