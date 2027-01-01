@@ -5,6 +5,7 @@ services:
     name: ci-world-coach-studio
     repo: https://github.com/angelosegarra-code/creative-intelligence-world
     branch: feature/ecosystem-production-integration
+    rootDir: .
     region: oregon
     plan: 0.5c-512mb
     buildCommand: npm ci --omit=dev --prefix coach-app && npm ci --omit=dev --prefix coaching-network-prototype
