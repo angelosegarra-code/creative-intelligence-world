@@ -16,14 +16,15 @@ export function practiceTools(db,{publicNetwork=false}={}){
  };
  return {
   async publicSlots(slug){const owner=await ownerFor(slug);return (await db.query("SELECT id,starts_at FROM coaching_network.practice_slots WHERE owner_id=$1 AND state='open' AND starts_at>now() ORDER BY starts_at LIMIT 100",[owner])).rows},
-  async book(slug,b){
+  async book(slug,b,{remindersEnabled=false}={}){
    const owner=await ownerFor(slug),name=cleanName(b.name),address=email(b.email);
+   if(b.remind===true&&!remindersEnabled)fail(400,'Email reminders are not available');
    if(b.consent!==true || typeof b.slot!=='string' || !/^[a-f0-9]{48}$/.test(b.slot))fail(400,'Select a slot and consent to sharing your contact details');
    const id=token();
    await db.transaction(async c=>{
     const r=await c.query("UPDATE coaching_network.practice_slots SET state='booked' WHERE id=$1 AND owner_id=$2 AND state='open' AND starts_at>now() RETURNING id",[b.slot,owner]);
     if(!r.rows.length)fail(409,'That time is no longer available. Choose another.');
-    await c.query('INSERT INTO coaching_network.practice_bookings(id,owner_id,slot_id,client_name,client_email) VALUES($1,$2,$3,$4,$5)',[id,owner,b.slot,name,address]);
+    await c.query('INSERT INTO coaching_network.practice_bookings(id,owner_id,slot_id,client_name,client_email,reminder_state) VALUES($1,$2,$3,$4,$5,$6)',[id,owner,b.slot,name,address,b.remind===true?'pending':'none']);
    });return {ok:true,calendarToken:id};
   },
   async calendar(id){
@@ -50,4 +51,19 @@ export function practiceTools(db,{publicNetwork=false}={}){
    });return {ok:true};
   }
  };
+}
+
+// Only run with an explicitly configured, approved mail relay. A claimed send is
+// never retried automatically after an ambiguous response.
+export async function dispatchPracticeReminders(db,send){
+ if(typeof send!=='function')throw Error('Approved reminder sender required');
+ const due=(await db.query("SELECT b.id,b.client_email FROM coaching_network.practice_bookings b JOIN coaching_network.practice_slots s ON s.id=b.slot_id JOIN coaching_network.memberships m ON m.owner_id=b.owner_id WHERE b.status='booked' AND b.reminder_state='pending' AND NOT m.suspended AND m.tier IN ('professional','partner') AND s.starts_at>now() AND s.starts_at<=now()+interval '1 hour' ORDER BY s.starts_at LIMIT 25")).rows;
+ let sent=0,unconfirmed=0;
+ for(const b of due){
+  const claim=await db.query("UPDATE coaching_network.practice_bookings SET reminder_state='sending' WHERE id=$1 AND status='booked' AND reminder_state='pending' RETURNING id",[b.id]);
+  if(!claim.rows.length)continue;
+  try{await send({to:b.client_email,kind:'practice-reminder',token:b.id});await db.query("UPDATE coaching_network.practice_bookings SET reminder_state='sent' WHERE id=$1",[b.id]);sent++}
+  catch{await db.query("UPDATE coaching_network.practice_bookings SET reminder_state='unconfirmed' WHERE id=$1",[b.id]);unconfirmed++}
+ }
+ return {sent,unconfirmed};
 }
