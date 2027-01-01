@@ -9,11 +9,12 @@ import {seed,demoAccounts} from './seed.mjs';
 import {profilePage} from './views.mjs';
 import {pilotInformation} from './pilot-information.mjs';
 import {publicInformation} from './public-information.mjs';
+import {practiceTools} from './practice-tools.mjs';
 const root=new URL('./',import.meta.url);
-export async function createApp({db,demo=true,mail=null,origin,secure=false,seedData=true,basePath='',sharedStudioLogin=false,accountSecurity=null,publicNetwork=false}={}){
+export async function createApp({db,demo=true,mail=null,origin,secure=false,seedData=true,basePath='',sharedStudioLogin=false,accountSecurity=null,publicNetwork=false,practiceToolsEnabled=false}={}){
  if(publicNetwork&&(demo||!accountSecurity||!mail||!sharedStudioLogin))throw Error('Public registration requires verified production identity and recovery');
  if(seedData&&demo)await seed(db);
- const auth=identity(db,{demo,mail,accountSecurity,publicNetwork}),repo=profiles(db,{publicNetwork});
+ const auth=identity(db,{demo,mail,accountSecurity,publicNetwork}),repo=profiles(db,{publicNetwork}),tools=practiceTools(db,{publicNetwork});
  const send=(res,status,data,type='application/json; charset=utf-8',extra={})=>{if((type.startsWith('text/html')||type.startsWith('text/javascript'))&&Buffer.isBuffer(data))data=data.toString('utf8');if(!demo&&typeof data==='string'&&type.startsWith('text/html'))data=data.replace(/(<section[^>]+id="demo-accounts"[^>]*>)[\s\S]*?<\/section>/,'$1<div id="demo-list"></div></section>').replaceAll('Create a test account','Create a professional account').replaceAll('create a test account','create a professional account').replaceAll('I understand this is a fictional-data preview and have read the','I have read the').replaceAll('Coaching Network · Development preview','Coaching Network').replaceAll('CI World Development','Creative Intelligence World').replaceAll('One identity architecture using Coach Studio’s account contract. The hosted development preview is isolated; your existing Studio password is not used here.','Use one professional account for your directory page and eligible Coach Studio access. Existing Studio credentials work on this shared service.').replaceAll('your-name@practice.example','your-name@practice.com');if(!demo&&typeof data==='string'&&type.startsWith('text/javascript'))data=data.replaceAll('art@practice.example','').replaceAll('Explore-possibilities-2026!','');if(!demo&&typeof data==='string'&&type.startsWith('text/html'))data=publicNetwork?publicInformation(pilotInformation(data)):pilotInformation(data);if(basePath&&typeof data==='string'&&type.startsWith('text/html'))data=data.replace(/(href|src|action)="\/(?!\/)/g,'$1="'+basePath+'/').replace('<html lang="en"','<html lang="en" data-network-base="'+basePath+'"');res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",...(secure?{'Strict-Transport-Security':'max-age=31536000'}:{}),...extra});res.end(type.startsWith('application/json')?JSON.stringify(data):data)};
  async function input(req,max=1500000){if(Number(req.headers['content-length'])>max)fail(413,'Upload is too large');let size=0,buf=[];for await(const chunk of req){size+=chunk.length;if(size>max)fail(413,'Upload is too large');buf.push(chunk)}try{return JSON.parse(Buffer.concat(buf).toString()||'{}')}catch{fail(400,'Invalid JSON')}}
  const server=http.createServer(async(req,res)=>{try{
@@ -40,14 +41,36 @@ export async function createApp({db,demo=true,mail=null,origin,secure=false,seed
   if(p==='/api/auth/reset')return send(res,200,await auth.reset(b));
   fail(404,'Not found');
  }
+ if(practiceToolsEnabled && m==='GET' && /^\/calendar\/[a-f0-9]{48}\.ics$/.test(p)){
+  return send(res,200,await tools.calendar(p.split('/')[2].slice(0,-4)),'text/calendar; charset=utf-8',{'Content-Disposition':'attachment; filename="coaching-session.ics"'});
+ }
+ if(practiceToolsEnabled && /^\/book\/[a-z0-9-]+$/.test(p) && m==='GET'){
+  await tools.publicSlots(p.split('/')[2]);return send(res,200,await readFile(new URL('booking.html',root)),'text/html; charset=utf-8');
+ }
+ if(practiceToolsEnabled && /^\/booking-api\/[a-z0-9-]+$/.test(p)){
+  const slug=p.split('/')[2];
+  if(m==='GET')return send(res,200,{slots:await tools.publicSlots(slug)});
+  if(m==='POST'){
+   const peer=secure?(req.headers['x-forwarded-for']||req.socket.remoteAddress).split(',').at(-1).trim():req.socket.remoteAddress;
+   await auth.limit('practice-book:'+peer,20);
+   return send(res,201,await tools.book(slug,await input(req,5000)));
+  }
+ }
  if(m==='GET'&&p==='/api/directory')return send(res,200,{profiles:await repo.directory(Object.fromEntries(u.searchParams))});
- if(m==='GET'&&/^\/coaches\/[a-z0-9-]+$/.test(p)){const f=await repo.publicProfile(p.split('/')[2]);if(!f)fail(404,'This profile is not published');return send(res,200,profilePage(f),'text/html; charset=utf-8')}
+ if(m==='GET'&&/^\/coaches\/[a-z0-9-]+$/.test(p)){const f=await repo.publicProfile(p.split('/')[2]);if(!f)fail(404,'This profile is not published');let bookingAvailable=false;if(practiceToolsEnabled)try{await tools.publicSlots(f.slug);bookingAvailable=true}catch{}return send(res,200,profilePage(f,{bookingAvailable}),'text/html; charset=utf-8')}
  if(m==='GET'&&/^\/photos\/[a-f0-9]{48}$/.test(p)){const b=await repo.readPhoto(p.split('/')[2],actor);if(!b)fail(404,'Photograph not available');return send(res,200,Buffer.from(b),'image/jpeg')}
  if(p.startsWith('/api/')){
   if(!actor)fail(401,'Sign in required');
   if(m==='GET'&&p==='/api/me')return send(res,200,{...actor,csrf:auth.csrf(auth.sid(req)),membership:{tier:actor.tier||'directory',billingActive:false,studioEligible:!!actor.studio_eligible,lifetimePreserved:!!actor.lifetime_preserved}});
   if(m==='POST'&&p==='/api/me/enroll'){if(publicNetwork)fail(403,'Contact CI World about connecting an existing Studio account');if(actor.role!=='coach')fail(403,'Professional account required');await db.query('INSERT INTO coaching_network.memberships(owner_id,studio_eligible) VALUES($1,true) ON CONFLICT(owner_id) DO NOTHING',[actor.id]);return send(res,200,{ok:true})}
   if(publicNetwork&&!actor.tier)fail(403,'A professional network membership is required. Contact CI World about your existing account.');
+  if(practiceToolsEnabled && p.startsWith('/api/practice/')){
+   if(m==='GET'&&p==='/api/practice/dashboard')return send(res,200,await tools.dashboard(actor));
+   if(m==='POST'&&p==='/api/practice/slots')return send(res,201,await tools.addSlot(actor,await input(req,2000)));
+   if(m==='POST'&&/^\/api\/practice\/slots\/[a-f0-9]{48}\/close$/.test(p))return send(res,200,await tools.closeSlot(actor,p.split('/')[4]));
+   if(m==='PUT'&&/^\/api\/practice\/bookings\/[a-f0-9]{48}$/.test(p))return send(res,200,await tools.updateBooking(actor,p.split('/')[4],await input(req,2000)));
+   fail(404,'Practice tool not found');
+  }
   if(m==='GET'&&p==='/api/me/profile')return send(res,200,{profile:await repo.get(actor)});
   if(m==='PUT'&&p==='/api/me/profile'){const b=await input(req,25000);return send(res,200,{profile:await repo.save(actor,b.profile,b.revision)})}
   if(m==='POST'&&p==='/api/me/submit'){const b=await input(req,1000);return send(res,200,await repo.submit(actor,b.revision,b.publicationConsent))}
@@ -63,8 +86,10 @@ export async function createApp({db,demo=true,mail=null,origin,secure=false,seed
   fail(404,'Not found');
  }
  if(m==='GET'){
+  const extraAssets=practiceToolsEnabled?{'/practice-tools':'practice-tools.html','/practice-tools.js':'public/practice-tools.js','/booking.js':'public/booking.js','/practice-tools.css':'public/practice-tools.css'}:{};
+  if(extraAssets[p])return send(res,200,await readFile(new URL(extraAssets[p],root)),p.endsWith('.css')?'text/css':p.endsWith('.js')?'text/javascript':'text/html; charset=utf-8');
   const assets={'/':'app.html','/index.html':'app.html','/dashboard':'app.html','/admin':'app.html','/account':'app.html','/onboarding':'app.html','/privacy':'app.html','/reset':'app.html','/network.css':'public/network.css','/network.js':'public/network.js','/robots.txt':'public/robots.txt'};
-  if(assets[p])return send(res,200,await readFile(new URL(assets[p],root)),p.endsWith('.css')?'text/css':p.endsWith('.js')?'text/javascript':p.endsWith('.txt')?'text/plain':'text/html; charset=utf-8');
+  if(assets[p]){let asset=await readFile(new URL(assets[p],root));if(practiceToolsEnabled&&assets[p]==='app.html')asset=asset.toString().replace('<h1>Professional dashboard</h1>','<h1>Professional dashboard</h1><p><a class="button" href="/practice-tools">Open practice tools</a></p>');return send(res,200,asset,p.endsWith('.css')?'text/css':p.endsWith('.js')?'text/javascript':p.endsWith('.txt')?'text/plain':'text/html; charset=utf-8');}
   if(['/images/angelo-segarra.jpg','/images/paintings/emergence-original.jpg'].includes(p))return send(res,200,await readFile(new URL('..'+p,root)),'image/jpeg');
  }
  fail(404,'Not found');
@@ -84,4 +109,5 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
  server.listen(Number(process.env.PORT||3030),'0.0.0.0',()=>console.log('Coaching Network ready on port '+server.address().port));
  process.on('SIGTERM',()=>{server.close(async()=>{await db.close();process.exit(0)})});
 }
+
 
