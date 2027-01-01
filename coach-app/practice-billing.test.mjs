@@ -40,3 +40,12 @@ test('practice subscription lifecycle, signatures, replay and tier isolation',as
  assert.equal((await db.query("SELECT tier FROM coaching_network.memberships WHERE owner_id='two'")).rows[0].tier,'partner','preserve existing partner access');
  await assert.rejects(billing.checkout({...a,role:'client'}),/coach account/);
 });
+
+test('practice billing accepts restricted keys only in the explicitly selected mode',()=>{
+ const make=(key,mode='test')=>createPracticeBilling({db:{},origin:'https://example.test',key,mode,priceId:'price_fixture',webhookSecret:'whsec_fixture',stripeClient:{}});
+ assert.equal(make('rk_test_fictional').mode,'test');
+ assert.equal(make('sk_test_fictional').mode,'test');
+ assert.equal(make('rk_live_fictional','live').mode,'live');
+ for(const key of ['rk_live_fictional','sk_live_fictional','pk_test_fictional','invalid'])assert.throws(()=>make(key),/matching Stripe billing configuration/);
+ assert.throws(()=>make('rk_test_fictional','live'),/matching Stripe billing configuration/);
+});

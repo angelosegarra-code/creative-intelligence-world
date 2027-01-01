@@ -2,7 +2,7 @@ import Stripe from 'stripe';
 import {fail} from '../coaching-network-prototype/identity.mjs';
 const active=s=>s==='active';
 export function createPracticeBilling({db,origin,key,priceId,webhookSecret,mode='test',stripeClient=null}){
- if(!['test','live'].includes(mode)||!key?.startsWith('sk_'+mode+'_')||!priceId?.startsWith('price_')||!webhookSecret?.startsWith('whsec_'))throw Error('Explicit matching Stripe billing configuration required');
+ if(!['test','live'].includes(mode)||!['sk_'+mode+'_','rk_'+mode+'_'].some(prefix=>key?.startsWith(prefix))||!priceId?.startsWith('price_')||!webhookSecret?.startsWith('whsec_'))throw Error('Explicit matching Stripe billing configuration required');
  const stripe=stripeClient||new Stripe(key),base=origin.replace(/\/$/,'')+'/network/practice-membership';
  async function verifyPrice(){
   const p=await stripe.prices.retrieve(priceId);
