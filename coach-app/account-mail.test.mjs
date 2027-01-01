@@ -15,7 +15,10 @@ test('signed account mail relay rejects forgery, stale requests, extra recipient
  assert.equal(send({...signed,signature:'0'.repeat(512)}).ok,false);assert.equal(send({...signed,to:'a@example.test,b@example.test'}).ok,false);assert.equal(send({...signed,issuedAt:1}).ok,false);assert.equal(sent.length,0);
  assert.equal(send(signed).status,'sent');assert.equal(send(signed).status,'duplicate');assert.equal(sent.length,1);assert.match(sent[0].body,/https:\/\/ci-world-coach-studio.onrender.com\/network\/account#verify=/);
  const report=mailPayload({to:'owner@example.test',kind:'report-ready',token:'0123456789abcdef0123456789abcdef'+'0'.repeat(16)},{id:'0123456789abcdef0123456789abcdef'});report.signature=sign('sha256',Buffer.from(canonicalMail(report)),pair.privateKey).toString('hex');assert.equal(send(report).status,'sent');assert.equal(send(report).status,'duplicate');assert.match(sent[1].body,/\/profile-reports\/#report=01234567-89ab-cdef-0123-456789abcdef/);assert.doesNotMatch(sent[1].body,/strengths|answers|reflections/);sent.splice(1);
- quota=20;const next=mailPayload({to:'owner@example.test',kind:'recovery',token:'c'.repeat(48)});next.signature=sign('sha256',Buffer.from(canonicalMail(next)),pair.privateKey).toString('hex');assert.equal(send(next).status,'quota');assert.equal(sent.length,1);
+ const reminder=mailPayload({to:'client@example.test',kind:'practice-reminder',token:'d'.repeat(48)},{id:'d'.repeat(32)});
+ reminder.signature=sign('sha256',Buffer.from(canonicalMail(reminder)),pair.privateKey).toString('hex');
+ assert.equal(send(reminder).status,'sent');assert.equal(send(reminder).status,'duplicate');assert.match(sent.at(-1).body,/coming up within the next hour/);
+ quota=20;const next=mailPayload({to:'owner@example.test',kind:'recovery',token:'c'.repeat(48)});next.signature=sign('sha256',Buffer.from(canonicalMail(next)),pair.privateKey).toString('hex');assert.equal(send(next).status,'quota');assert.equal(sent.length,2);
 });
 test('mail transport fails closed and never accepts another endpoint or delivery failure',async()=>{
  const pair=generateKeyPairSync('rsa',{modulusLength:2048}),privateKey=pair.privateKey.export({type:'pkcs8',format:'pem'});assert.equal(createAccountMailer({}),null);assert.throws(()=>createAccountMailer({url:'https://attacker.example',privateKey}));

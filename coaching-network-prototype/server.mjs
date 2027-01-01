@@ -9,13 +9,14 @@ import {seed,demoAccounts} from './seed.mjs';
 import {profilePage} from './views.mjs';
 import {pilotInformation} from './pilot-information.mjs';
 import {publicInformation} from './public-information.mjs';
+import {practiceTools} from './practice-tools.mjs';
 import {createReportPreview} from '../coach-app/profile-reports/preview.mjs';
 import {createAdaptivePreview} from '../coach-app/adaptive-coach/preview.mjs';
 const root=new URL('./',import.meta.url);
-export async function createApp({db,demo=true,mail=null,origin,secure=false,seedData=true,basePath='',sharedStudioLogin=false,accountSecurity=null,publicNetwork=false,individualAvailable=false}={}){
+export async function createApp({db,demo=true,mail=null,origin,secure=false,seedData=true,basePath='',sharedStudioLogin=false,accountSecurity=null,publicNetwork=false,individualAvailable=false,practiceToolsEnabled=false,practiceRemindersEnabled=false,practiceBilling=null}={}){
  if(publicNetwork&&(demo||!accountSecurity||!mail||!sharedStudioLogin))throw Error('Public registration requires verified production identity and recovery');
  if(seedData&&demo)await seed(db);
- const auth=identity(db,{demo,mail,accountSecurity,publicNetwork}),repo=profiles(db,{publicNetwork});
+ const auth=identity(db,{demo,mail,accountSecurity,publicNetwork}),repo=profiles(db,{publicNetwork}),tools=practiceTools(db,{publicNetwork});
  // Fictional review route only; the production shared service uses authenticated PostgreSQL reports.
  const adaptivePreview=demo?createAdaptivePreview({origin:origin||(secure?'https://ci-world-coaching-network-dev.onrender.com':'http://localhost:3030'),secure,apiKey:process.env.CI_ADAPTIVE_PREVIEW==='fictional'?process.env.GEMINI_API_KEY:undefined,model:process.env.CI_ADAPTIVE_MODEL}):null;
  const reportPreview=demo?createReportPreview({origin:origin||(secure?'https://ci-world-coaching-network-dev.onrender.com':'http://localhost:3030'),secure}):null;
@@ -47,14 +48,42 @@ export async function createApp({db,demo=true,mail=null,origin,secure=false,seed
   if(p==='/api/auth/reset')return send(res,200,await auth.reset(b));
   fail(404,'Not found');
  }
+ if(practiceToolsEnabled && m==='GET' && /^\/calendar\/[a-f0-9]{48}\.ics$/.test(p)){
+  return send(res,200,await tools.calendar(p.split('/')[2].slice(0,-4)),'text/calendar; charset=utf-8',{'Content-Disposition':'attachment; filename="coaching-session.ics"'});
+ }
+ if(practiceToolsEnabled && /^\/book\/[a-z0-9-]+$/.test(p) && m==='GET'){
+  await tools.publicSlots(p.split('/')[2]);return send(res,200,await readFile(new URL('booking.html',root)),'text/html; charset=utf-8');
+ }
+ if(practiceToolsEnabled && /^\/booking-api\/[a-z0-9-]+$/.test(p)){
+  const slug=p.split('/')[2];
+  if(m==='GET')return send(res,200,{slots:await tools.publicSlots(slug),remindersAvailable:practiceRemindersEnabled});
+  if(m==='POST'){
+   const peer=secure?(req.headers['x-forwarded-for']||req.socket.remoteAddress).split(',').at(-1).trim():req.socket.remoteAddress;
+   await auth.limit('practice-book:'+peer,20);
+   return send(res,201,await tools.book(slug,await input(req,5000),{remindersEnabled:practiceRemindersEnabled}));
+  }
+ }
  if(m==='GET'&&p==='/api/directory')return send(res,200,{profiles:await repo.directory(Object.fromEntries(u.searchParams))});
- if(m==='GET'&&/^\/coaches\/[a-z0-9-]+$/.test(p)){const f=await repo.publicProfile(p.split('/')[2]);if(!f)fail(404,'This profile is not published');return send(res,200,profilePage(f),'text/html; charset=utf-8')}
+ if(m==='GET'&&/^\/coaches\/[a-z0-9-]+$/.test(p)){const f=await repo.publicProfile(p.split('/')[2]);if(!f)fail(404,'This profile is not published');let bookingAvailable=false;if(practiceToolsEnabled)try{await tools.publicSlots(f.slug);bookingAvailable=true}catch{}return send(res,200,profilePage(f,{bookingAvailable}),'text/html; charset=utf-8')}
  if(m==='GET'&&/^\/photos\/[a-f0-9]{48}$/.test(p)){const b=await repo.readPhoto(p.split('/')[2],actor);if(!b)fail(404,'Photograph not available');return send(res,200,Buffer.from(b),'image/jpeg')}
  if(p.startsWith('/api/')){
   if(!actor)fail(401,'Sign in required');
-  if(m==='GET'&&p==='/api/me')return send(res,200,{...actor,csrf:auth.csrf(auth.sid(req)),membership:{tier:actor.tier||'directory',billingActive:false,studioEligible:!!actor.studio_eligible,lifetimePreserved:!!actor.lifetime_preserved}});
+  if(m==='GET'&&p==='/api/me')return send(res,200,{...actor,csrf:auth.csrf(auth.sid(req)),membership:{tier:actor.tier||'directory',billingActive:practiceBilling&&actor.role==='coach'&&!actor.suspended?(await practiceBilling.status(actor)).active:false,studioEligible:!!actor.studio_eligible,lifetimePreserved:!!actor.lifetime_preserved}});
   if(m==='POST'&&p==='/api/me/enroll'){if(publicNetwork)fail(403,'Contact CI World about connecting an existing Studio account');if(actor.role!=='coach')fail(403,'Professional account required');await db.query('INSERT INTO coaching_network.memberships(owner_id,studio_eligible) VALUES($1,true) ON CONFLICT(owner_id) DO NOTHING',[actor.id]);return send(res,200,{ok:true})}
   if(publicNetwork&&!actor.tier)fail(403,'A professional network membership is required. Contact CI World about your existing account.');
+  if(practiceBilling && p.startsWith('/api/practice-billing/')){
+   if(m==='GET'&&p==='/api/practice-billing/status')return send(res,200,await practiceBilling.status(actor));
+   if(m==='POST'&&p==='/api/practice-billing/checkout')return send(res,200,await practiceBilling.checkout(actor));
+   if(m==='POST'&&p==='/api/practice-billing/portal')return send(res,200,await practiceBilling.portal(actor));
+   fail(404,'Billing action not found');
+  }
+  if(practiceToolsEnabled && p.startsWith('/api/practice/')){
+   if(m==='GET'&&p==='/api/practice/dashboard')return send(res,200,await tools.dashboard(actor));
+   if(m==='POST'&&p==='/api/practice/slots')return send(res,201,await tools.addSlot(actor,await input(req,2000)));
+   if(m==='POST'&&/^\/api\/practice\/slots\/[a-f0-9]{48}\/close$/.test(p))return send(res,200,await tools.closeSlot(actor,p.split('/')[4]));
+   if(m==='PUT'&&/^\/api\/practice\/bookings\/[a-f0-9]{48}$/.test(p))return send(res,200,await tools.updateBooking(actor,p.split('/')[4],await input(req,2000)));
+   fail(404,'Practice tool not found');
+  }
   if(m==='GET'&&p==='/api/me/profile')return send(res,200,{profile:await repo.get(actor)});
   if(m==='PUT'&&p==='/api/me/profile'){const b=await input(req,25000);return send(res,200,{profile:await repo.save(actor,b.profile,b.revision)})}
   if(m==='POST'&&p==='/api/me/submit'){const b=await input(req,1000);return send(res,200,await repo.submit(actor,b.revision,b.publicationConsent))}
@@ -70,8 +99,12 @@ export async function createApp({db,demo=true,mail=null,origin,secure=false,seed
   fail(404,'Not found');
  }
  if(m==='GET'){
+  if(practiceBilling && p==='/practice-membership')return send(res,200,await readFile(new URL('practice-membership.html',root)),'text/html; charset=utf-8');
+  if(practiceBilling && p==='/practice-membership.js')return send(res,200,await readFile(new URL('public/practice-membership.js',root)),'text/javascript');
+  const extraAssets=practiceToolsEnabled?{'/practice-tools':'practice-tools.html','/practice-tools.js':'public/practice-tools.js','/booking.js':'public/booking.js','/practice-tools.css':'public/practice-tools.css'}:{};
+  if(extraAssets[p])return send(res,200,await readFile(new URL(extraAssets[p],root)),p.endsWith('.css')?'text/css':p.endsWith('.js')?'text/javascript':'text/html; charset=utf-8');
   const assets={'/':'app.html','/index.html':'app.html','/dashboard':'app.html','/admin':'app.html','/account':'app.html','/onboarding':'app.html','/privacy':'app.html','/reset':'app.html','/network.css':'public/network.css','/network.js':'public/network.js','/robots.txt':'public/robots.txt'};
-  if(assets[p])return send(res,200,await readFile(new URL(assets[p],root)),p.endsWith('.css')?'text/css':p.endsWith('.js')?'text/javascript':p.endsWith('.txt')?'text/plain':'text/html; charset=utf-8');
+  if(assets[p]){let asset=await readFile(new URL(assets[p],root));if(practiceToolsEnabled&&assets[p]==='app.html')asset=asset.toString().replace('<h1>Professional dashboard</h1>','<h1>Professional dashboard</h1><p><a class="button" href="/practice-tools">Open practice tools</a></p>'+ (practiceBilling?'<p><a href="/practice-membership">Professional membership and billing</a></p>':''));return send(res,200,asset,p.endsWith('.css')?'text/css':p.endsWith('.js')?'text/javascript':p.endsWith('.txt')?'text/plain':'text/html; charset=utf-8');}
   if(['/images/angelo-segarra.jpg','/images/paintings/emergence-original.jpg'].includes(p))return send(res,200,await readFile(new URL('..'+p,root)),'image/jpeg');
  }
  fail(404,'Not found');
