@@ -19,7 +19,7 @@ test('practice subscription lifecycle, signatures, replay and tier isolation',as
   customers:{create:async(p,o)=>{customers.push(o.idempotencyKey);return {id:'cus_'+p.metadata.ci_practice_owner}}},
   checkout:{sessions:{create:async(p,o)=>{keys.push(o.idempotencyKey);return {id:'cs_'+p.customer,url:'https://checkout.stripe.com/test',livemode:false,expires_at:Math.floor(Date.now()/1000)+3600}}}},
   billingPortal:{sessions:{create:async()=>({url:'https://billing.stripe.com/test'})}},subscriptions:{retrieve:async id=>subs.get(id)}};
- const billing=createPracticeBilling({db,origin:'https://example.test',key:'sk_test_fictional',priceId:'price_test',webhookSecret:secret,stripeClient:fake});
+ const billing=createPracticeBilling({db,origin:'https://example.test',key:'sk_test_fictional',priceId:'price_test',webhookSecret:secret,stripeClient:fake,testOwnerIds:['one','two']});
  const a={id:'one',email:'one@example.test',role:'coach'},b={id:'two',email:'two@example.test',role:'coach'};
  await billing.verifyPrice();assert.equal((await billing.status(a)).active,false);
  const [c1,c2]=await Promise.all([billing.checkout(a),billing.checkout(a)]);assert.equal(c1.url,c2.url);assert.equal(new Set(keys).size,1);assert.equal(customers.length,1);
@@ -48,4 +48,30 @@ test('practice billing accepts restricted keys only in the explicitly selected m
  assert.equal(make('rk_live_fictional','live').mode,'live');
  for(const key of ['rk_live_fictional','sk_live_fictional','pk_test_fictional','invalid'])assert.throws(()=>make(key),/matching Stripe billing configuration/);
  assert.throws(()=>make('rk_test_fictional','live'),/matching Stripe billing configuration/);
+});
+
+test('sandbox access fails closed without exposing account data or creating billing sessions',async()=>{
+ let calls=0;
+ const db={query:async()=>{calls++;return {rows:[]}}};
+ const actor={id:'ordinary-coach',role:'coach'};
+ const billing=createPracticeBilling({db,origin:'https://example.test',key:'rk_test_fixture',priceId:'price_fixture',webhookSecret:'whsec_fixture',stripeClient:{}});
+ assert.deepEqual(await billing.status(actor),{status:'unavailable',active:false,mode:'test',available:false});
+ await assert.rejects(billing.checkout(actor),e=>e.status===403);
+ await assert.rejects(billing.portal(actor),e=>e.status===403);
+ assert.equal(calls,0);
+ const live=createPracticeBilling({db,origin:'https://example.test',key:'rk_live_fixture',mode:'live',priceId:'price_fixture',webhookSecret:'whsec_fixture',stripeClient:{}});
+ assert.deepEqual(await live.status(actor),{status:'none',active:false,mode:'live',available:true});
+ assert.equal(calls,1);
+});
+test('sandbox webhook cannot grant a non-designated account practice access',async()=>{
+ const real=new Stripe('sk_test_fictional'),secret='whsec_fixture';let reads=0,grants=0;
+ const db={transaction:work=>work({query:async sql=>{
+  if(sql.startsWith('INSERT INTO coaching_network.practice_billing_events'))return {rows:[{event_id:'evt_other'}]};
+  if(sql.startsWith('SELECT * FROM coaching_network.practice_billing'))return {rows:[{owner_id:'ordinary-coach',customer_id:'cus_other'}]};
+  grants++;return {rows:[]};
+ }})};
+ const billing=createPracticeBilling({db,origin:'https://example.test',key:'rk_test_fixture',priceId:'price_fixture',webhookSecret:secret,testOwnerIds:['fixture-coach'],stripeClient:{webhooks:real.webhooks,subscriptions:{retrieve:async()=>{reads++;}}}});
+ const payload=JSON.stringify({id:'evt_other',type:'customer.subscription.created',livemode:false,data:{object:{id:'sub_other',customer:'cus_other'}}});
+ await billing.webhook(Buffer.from(payload),real.webhooks.generateTestHeaderString({payload,secret}));
+ assert.equal(reads,0);assert.equal(grants,0);
 });
